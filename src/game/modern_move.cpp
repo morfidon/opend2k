@@ -19,6 +19,7 @@
 //    target while the hull drives.
 // Pure integer maths, fixed iteration orders: deterministic like the rest of the model.
 
+#include "game/battle_profile.hpp"
 #include "game/geometry.hpp"
 #include "game/world.hpp"
 
@@ -827,6 +828,11 @@ bool World::moveUnitModern(Unit& u) {
         }
     }
 
+    // Include the fallback search inside modernPlan once, even when it retries recursively.
+    const auto plan = [&] {
+        BattleProfile::Scope timing(&BattleProfile::routeMs);
+        return modernPlan(u);
+    };
     // ---- plan ----
     if (u.targetX != m.goalTileX || u.targetY != m.goalTileY) {
         const bool throttle = m.goalTileX >= 0 && m.repath > 0 && m.wpCount != 0 &&
@@ -845,7 +851,7 @@ bool World::moveUnitModern(Unit& u) {
                     return false;
                 }
                 m.flags |= ModernMotion::kStopping;  // brake where it is
-            } else if (!modernPlan(u)) {
+            } else if (!plan()) {
                 m.speed = 0;
                 finish(false);
                 return false;  // nowhere to go: stays (target = its cell)
@@ -885,7 +891,7 @@ bool World::moveUnitModern(Unit& u) {
                            !modernStaticPass(u.targetX, u.targetY, u);
         if (taken) {
             if (modernPickFreeGoal(u)) {
-                if (!modernPlan(u)) {
+                if (!plan()) {
                     m.speed = 0;
                     finish(false);
                     return false;
@@ -978,6 +984,7 @@ bool World::moveUnitModern(Unit& u) {
     // Cells ahead holding a unit we may not enter, and the vehicle in front: brake in time.
     int blockX = -1, blockY = -1;
     if (want > 0) {
+        BattleProfile::Scope timing(&BattleProfile::avoidanceMs);
         const std::int32_t hx = sinH(m.heading), hy = -cosH(m.heading);
         const std::int32_t look = std::min<std::int32_t>(toFix(48), toFix(18) + std::int32_t(std::int64_t(m.speed) * m.speed / (2 * decel)));
         int lastCx = u.blockFromX, lastCy = u.blockFromY;

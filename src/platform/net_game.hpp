@@ -81,7 +81,20 @@ struct NetGame {
     net::InternetTransport* online = nullptr;    // the transport when it is an internet game
     std::unique_ptr<net::NetSession> session;
     std::string reportDir;  // where a desync report goes (the user data folder)
+    void sampleFrame(std::uint32_t tick, std::uint64_t totalWaitNs);
+    void measuredStep(game::World& world);
     ~NetGame();
+private:
+    struct PerfWindow {
+        std::uint32_t firstTick = 0, lastTick = 0, worstTick = 0;
+        double seconds = 0, maxFrameMs = 0, simulationMs = 0, syncMs = 0, waitMs = 0;
+        double worstSimulationMs = 0, worstSyncMs = 0, worstWaitMs = 0;
+        std::string path;
+    };
+    void writePerformance();
+    std::vector<PerfWindow> windows_;
+    std::uint64_t firstFrame_ = 0, lastFrame_ = 0, previousWait_ = 0;
+    double frameSimulationMs_ = 0, frameSyncMs_ = 0;
 };
 
 // The connection before the game: a hosted lobby (with its LAN beacon) or a joined one.

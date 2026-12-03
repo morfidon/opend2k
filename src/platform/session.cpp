@@ -325,6 +325,8 @@ Session::Session(SDL_Renderer* r, std::unique_ptr<GameData> data, Settings& sett
 }
 
 Session::~Session() {
+    if (net_ && world_ && net_->session) net_->sampleFrame(world_->gameTicks(), netWaitTotalNs_ +
+        (netWaitSinceNs_ ? SDL_GetTicksNS() - netWaitSinceNs_ : 0));
     writeNetReplay();  // a network game: its replay (replays/ in the user data folder)
     // The day / night cycle continues in the next game from here (Settings::cyclePhase); previews and
     // one-frame runs never write settings (App::persist_), so only played games move it.
@@ -3734,6 +3736,8 @@ void Session::applyDemoClicks(double dt) {
 
 void Session::update() {
     updateStartNs_ = SDL_GetTicksNS();
+    if (net_ && world_) net_->sampleFrame(world_->gameTicks(), netWaitTotalNs_ +
+        (netWaitSinceNs_ ? updateStartNs_ - netWaitSinceNs_ : 0));
     syncGraphics();
     layout();
     // The armed attack-move ends with the selection, a menu, or the rule going off.
@@ -3900,7 +3904,7 @@ void Session::stepSimulation(double dt) {
                     ns->sendPing(int(wx), int(wy));
                     netPings_.push_back({wx, wy, ns->localPlayer(), SDL_GetTicks()});
                 }
-                ns->step(world);
+                net_->measuredStep(world);
                 netRecordOrders();
             } else if (replayPlayer_) {
                 (void)world.takeOrders();  // (the viewer's clicks give no orders)

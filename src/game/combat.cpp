@@ -7,6 +7,7 @@
 // Arithmetic follows the original: positions are truncated toward zero when converted to
 // pixels/tiles (Ghidra's `(v + (v >> 31 & 0xffff)) >> 16` idiom), u16 pixel coordinates wrap.
 
+#include "game/battle_profile.hpp"
 #include "game/geometry.hpp"
 #include "game/tables.hpp"
 #include "game/world.hpp"
@@ -529,6 +530,7 @@ void World::fireAt(Unit& u, int tx, int ty, int targetSide, int targetIndex, int
 // pick the nearest enemy unit (incl. flyers/worms), else the nearest enemy turret. Returns
 // true when reloading or when a target was engaged.
 bool World::unitAutoTarget(Unit& u) {
+    BattleProfile::Scope timing(&BattleProfile::targetMs);
     if (u.reloadDelay != 0) return true;
     const auto& t = unitTemplate(u);
     if (t.primaryWeapon == -1 && t.secondaryWeapon == -1) return false;

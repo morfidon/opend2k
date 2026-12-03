@@ -26,6 +26,7 @@ namespace d2k::game {
 
 void SaveWriter::f32(float v) { u32(std::bit_cast<std::uint32_t>(v)); }
 void SaveWriter::bytes(const void* p, std::size_t n) {
+    if (!n) return;
     const auto* b = static_cast<const std::uint8_t*>(p);
     buf_.insert(buf_.end(), b, b + n);
 }
@@ -131,7 +132,27 @@ struct OutAr {
     // response, the message queue): saved as usual, but the multiplayer sync hash
     // (worldSyncHash) writes its default instead, so peers that differ only there agree.
     bool sync = false;
+    // A snapshot shares ordinary bytes with the canonical sync stream. Copy runs
+    // of identical bytes and re-encode only local fields (or their compressed slot).
+    SaveWriter* snapshot = nullptr;
+    std::size_t copied = 0;
+    bool differentLocal = false;
+    void copyShared() {
+        if (snapshot && copied < w.data().size())
+            snapshot->bytes(w.data().data() + copied, w.data().size() - copied);
+        copied = w.data().size();
+    }
     template <class T> void local(T& v) {
+        if (snapshot) {
+            copyShared();
+            OutAr raw{*snapshot};
+            raw.one(v);
+            T z{};
+            one(z);
+            copied = w.data().size();
+            return;
+        }
+        if constexpr (std::is_arithmetic_v<T>) differentLocal |= v != T{};
         if (sync) {
             T z{};
             one(z);
@@ -366,11 +387,13 @@ struct SaveAccess {
         ar(m.active, m.humans, m.shroud, m.lowMoneyWarned, m.radarOnline, m.outcome, m.endHandled, m.rules, m.coopPartner);
     }
 
-    static void save(const World& cw, SaveWriter& out, bool sync = false) {
+    static void save(const World& cw, SaveWriter& out, bool sync = false, SaveWriter* snapshot = nullptr) {
         World& w = const_cast<World&>(cw);  // OutAr only reads
         OutAr ar{out};
         ar.sync = sync;
+        ar.snapshot = snapshot;
         io(ar, w);
+        if (snapshot) ar.copyShared();
     }
     static void load(World& w, SaveReader& in, std::uint32_t version) {
         const int width = w.width_, height = w.height_;
@@ -427,14 +450,34 @@ template <class T, class F> void OutAr::slots(std::vector<T>& v, F makeDefault) 
     for (std::size_t i = 0; i < v.size(); ++i) {
         a.data().clear();
         b.data().clear();
-        oa.one(v[i]);
         T d = makeDefault(static_cast<int>(i));
+        // Equal object representations imply equal fields. Padding differences
+        // fall through to the portable serialized comparison below.
+        if constexpr (std::is_trivially_copyable_v<T>) {
+            if (std::memcmp(&v[i], &d, sizeof(T)) == 0) {
+                w.u8(0);
+                continue;
+            }
+        }
+        oa.differentLocal = false;
+        oa.one(v[i]);
         ob.one(d);
+        const bool separate = snapshot && oa.differentLocal;
+        if (separate) copyShared();
         if (a.data() == b.data()) {
             w.u8(0);
         } else {
             w.u8(1);
             w.bytes(a.data().data(), a.data().size());
+        }
+        if (separate) {
+            a.data().clear();
+            OutAr raw{a};
+            raw.one(v[i]);
+            const bool present = a.data() != b.data();
+            snapshot->u8(present);
+            if (present) snapshot->bytes(a.data().data(), a.data().size());
+            copied = w.data().size();
         }
     }
 }
@@ -711,6 +754,12 @@ std::uint64_t worldSyncHash(const World& w, SaveWriter& out) {
     out.data().clear();
     SaveAccess::save(w, out, true);
     return fnv1a64(out.data());
+}
+
+void writeSyncAndSnapshot(const World& w, SaveWriter& canonical, SaveWriter& snapshot) {
+    canonical.data().clear();
+    snapshot.data().clear();
+    SaveAccess::save(w, canonical, true, &snapshot);
 }
 
 std::vector<std::uint8_t> writeSaveFile(const SaveMeta& meta, const World& w) {

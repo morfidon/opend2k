@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -346,7 +348,72 @@ net::LobbySettings lobbySettingsFrom(const Options& o, const Settings& s, const 
     return t;
 }
 
+void NetGame::measuredStep(game::World& world) {
+    const auto before = SDL_GetTicksNS();
+    session->step(world);
+    double sync = 0;
+    const auto tick = world.gameTicks();
+    if (session->lastSyncTick() == tick) {
+        sync = session->lastHashMs();
+        const auto every = std::max(1u, std::uint32_t(session->start().syncEvery));
+        if ((tick / every) % 4 == 0) sync += session->lastSnapshotMs();
+    }
+    frameSimulationMs_ += std::max(0.0, (SDL_GetTicksNS() - before) / 1e6 - sync);
+    frameSyncMs_ += sync;
+}
+
+void NetGame::sampleFrame(std::uint32_t tick, std::uint64_t totalWaitNs) {
+    const auto now = SDL_GetTicksNS();
+    if (!firstFrame_) firstFrame_ = now;
+    const double seconds = (now - firstFrame_) / 1e9;
+    if (windows_.empty() || seconds >= windows_.back().seconds + 1.0) {
+        windows_.emplace_back();
+        auto& next = windows_.back();
+        next.firstTick = tick;
+        next.seconds = seconds;
+    }
+    auto& row = windows_.back();
+    row.lastTick = tick;
+    const double frame = lastFrame_ ? (now - lastFrame_) / 1e6 : 0;
+    const double wait = (totalWaitNs - previousWait_) / 1e6;
+    if (frame >= row.maxFrameMs) {
+        row.maxFrameMs = frame;
+        row.worstTick = tick;
+        row.worstSimulationMs = frameSimulationMs_;
+        row.worstSyncMs = frameSyncMs_;
+        row.worstWaitMs = wait;
+        row.path = online ? online->pathSummary() : "lan";
+    }
+    row.simulationMs += frameSimulationMs_;
+    row.syncMs += frameSyncMs_;
+    row.waitMs += wait;
+    frameSimulationMs_ = frameSyncMs_ = 0;
+    previousWait_ = totalWaitNs;
+    lastFrame_ = now;
+}
+
+void NetGame::writePerformance() {
+    if (windows_.empty() || reportDir.empty()) return;
+    const auto dir = std::filesystem::u8path(reportDir).parent_path() / "performance";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
+    const auto file = dir / ("match-" + std::to_string(stamp) + "-P" + std::to_string(session->localPlayer() + 1) + ".csv");
+    std::ofstream out(file);
+    out.imbue(std::locale::classic());
+    out << "seconds,first_tick,last_tick,worst_frame_end_tick,max_frame_ms,simulation_ms,sync_ms,order_wait_ms,"
+           "worst_simulation_ms,worst_sync_ms,worst_order_wait_ms,worst_frame_route\n";
+    out << std::fixed << std::setprecision(3);
+    for (const auto& r : windows_)
+        out << r.seconds << ',' << r.firstTick << ',' << r.lastTick << ',' << r.worstTick << ',' << r.maxFrameMs << ','
+            << r.simulationMs << ',' << r.syncMs << ',' << r.waitMs << ',' << r.worstSimulationMs << ',' << r.worstSyncMs
+            << ',' << r.worstWaitMs << ",\"" << r.path << "\"\n";
+    out.close();
+    SDL_Log("Multiplayer performance report %s: %s", out ? "saved" : "write failed", file.generic_u8string().c_str());
+}
+
 NetGame::~NetGame() {
+    writePerformance();
     if (!session || !transport) return;
     if (session->state() == net::NetSession::State::Running) {
         std::uint64_t now = steadyMs();
@@ -875,6 +942,7 @@ int runMpHeadless(const Options& o, const Settings& s, const std::string& dataDi
     g->start.mp = start;
     auto game = conn->takeGame(steadyMs());
     net::NetSession& ns = *game->session;
+    game->reportDir = reportDir;
     auto worldPtr = makeMpWorld(*g, start);
     game::World& w = *worldPtr;
     // A resumed save: every peer loads its own copy (found by the content hash) over the new World.
@@ -913,9 +981,15 @@ int runMpHeadless(const Options& o, const Settings& s, const std::string& dataDi
     bool sharedSide = false;
     for (int p = 0; p < start.humanCount(); ++p)
         if (p != ns.localPlayer() && start.sideOf(p) == side) sharedSide = true;
+    std::uint64_t waitNs = 0, waitFrom = 0;
     for (;;) {
         const std::uint64_t now = steadyMs();
+        const auto sampled = SDL_GetTicksNS();
+        if (waitFrom) waitNs += sampled - waitFrom;
         ns.poll(now);
+        waitFrom = w.gameTicks() < endTick && ns.state() == net::NetSession::State::Running &&
+                   !ns.paused() && !ns.saveDue() && !ns.canTick(w) ? sampled : 0;
+        game->sampleFrame(w.gameTicks(), waitNs);
         int ran = 0;
         if (o.mpLeave > 0 && w.gameTicks() >= static_cast<std::uint32_t>(o.mpLeave) && ns.state() == net::NetSession::State::Running) {
             // --mp-leave T: this player leaves; the others play on (the mesh: also when this is the host).
@@ -956,7 +1030,7 @@ int runMpHeadless(const Options& o, const Settings& s, const std::string& dataDi
             if (o.mpSurrender > 0 && w.gameTicks() == static_cast<std::uint32_t>(o.mpSurrender)) ns.surrender();
             if (o.mpSave > 0 && w.gameTicks() == static_cast<std::uint32_t>(o.mpSave)) ns.requestSave();
             ns.collect(w);
-            ns.step(w);
+            game->measuredStep(w);
             ++ran;
         }
         ns.flush(now);

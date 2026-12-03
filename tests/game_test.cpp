@@ -1,6 +1,7 @@
 // Game-logic unit tests. Synthetic maps/templates; no game data needed. If the original
 // data is present (D2K_GAME_DATA_DIR), a mission is also loaded and a unit is moved.
 
+#include "game/battle_profile.hpp"
 #include "formats/bintables.hpp"
 #include "formats/colour_ramp.hpp"
 #include "render/side_colour.hpp"
@@ -8919,6 +8920,10 @@ void testMultiplayerSynthetic() {
         CHECK((w->shroudOf(0, 22, 24) & 0xF) == 1 && w->shroudOf(1, 22, 24) == 0);
         Side& s1 = w->sides()[1];
         for (int i = s1.firstUnit; i != -1; i = s1.nextObject(i)) s1.units[i].selected = true;
+        SaveWriter canonical, snapshot;
+        writeSyncAndSnapshot(*w, canonical, snapshot);
+        CHECK(snapshot.data() == saveWorldState(*w));
+        CHECK(fnv1a64(canonical.data()) == worldSyncHash(*w));
         render::CursorQuery cq;
         cq.side = 1;
         cq.overBattlefield = true;
@@ -9500,6 +9505,96 @@ void testNetLoopback() {
             if (net::messageType(got) == net::MsgType::Reject && net::decodeReject(got).find("version mismatch") != std::string::npos) versionRefused = true;
         CHECK(versionRefused);
     }
+}
+
+// Four human-controlled sides, identical spawn order, seed and tick-stamped commands on each run.
+int benchmarkMinorErg(const std::string& data) {
+    using namespace cell_flags;
+    const std::string bin = data + "/bin";
+    const std::string mapPath = formats::findFileNoCase(data + "/maps", "4PLAY1.MAP");
+    const std::string misPath = formats::findFileNoCase(data + "/maps", "_SPAWN.MIS");
+    const std::string tpPath = formats::findFileNoCase(bin, "TECHPOS.BIN");
+    if (mapPath.empty() || misPath.empty() || tpPath.empty()) return 2;
+    auto templates = std::make_unique<formats::Templates>(formats::loadTemplates(formats::findFileNoCase(bin, "Templates.bin")));
+    const auto speed = formats::loadSpeed(formats::findFileNoCase(bin, "SPEED.BIN"));
+    const auto armour = formats::loadArmour(formats::findFileNoCase(bin, "ARMOUR.BIN"));
+    const auto builexp = formats::readFile(formats::findFileNoCase(bin, "BUILEXP.BIN"));
+    const auto circles = formats::readFile(formats::findFileNoCase(bin, "CIRCLES.BIN"));
+    const auto vars = formats::loadVars(formats::findFileNoCase(bin, "VARS.BIN"));
+    const auto tileData = formats::loadTileData(formats::findFileNoCase(bin, "TILEDATA.BIN"));
+    const Rules rules{templates.get(), &speed, &armour, nullptr, &builexp, &vars, &circles};
+    const auto techPos = formats::loadTechPos(tpPath);
+    const auto map = formats::loadMap(mapPath);
+    const auto mis = formats::loadMis(misPath);
+    const auto tileAtr = formats::loadTileAtr(formats::findFileNoCase(bin, mis.tileAttributes + ".BIN"));
+    int tank = 0;
+    while (tank < templates->bin.unitCount && templates->unitName(tank) != "HARKONNEN COMBAT TANK") ++tank;
+    if (tank == templates->bin.unitCount) return 2;
+    MpStart start;
+    start.map = "4PLAY1.MAP";
+    start.seed = 4242;
+    start.rules |= mp_rules::kModernMovement;
+    for (int s = 0; s < 4; ++s) start.players.push_back({"P", true, s, s % 3, s, 0, s, s});
+    for (bool choke : {true, false}) {
+        auto world = std::make_unique<World>(map, mis, tileAtr, tileData, rules, skirmishSetupOf(start, &techPos));
+        auto& w = *world;
+        if (!w.modernMovement() || w.humanMask() != 15) return 4;
+        const int cx = w.width() / 2, cy = w.height() / 2;
+        if (choke) { // Controlled two-cell passage on the original terrain.
+            for (int y = 0; y < w.height(); ++y) w.cell(cx, y).flags &= ~kDriveOn;
+            for (int y : {cy, cy + 1}) w.cell(cx, y).flags |= kDriveOn;
+        }
+        std::array<std::vector<int>, 4> armies;
+        for (int s = 0; s < 4; ++s) {
+            const int dx = (s & 1) ? 1 : -1, dy = (s & 2) ? 1 : -1;
+            for (int y = 1; y < cy - 1 && armies[s].size() < 64; ++y)
+                for (int x = 4; x < cx - 1 && armies[s].size() < 64; ++x) {
+                    const int tx = cx + dx * x, ty = cy + dy * y;
+                    const auto flags = w.cell(tx, ty).flags;
+                    if (!(flags & kDriveOn) || (flags & (kBuilding | kAnyUnit))) continue;
+                    const int id = w.addUnit(s, tank, tx, ty, tx, ty);
+                    if (id >= 0) armies[s].push_back(id);
+                }
+            if (armies[s].size() != 64) return 3;
+        }
+        struct Sample { double ms; BattleProfile phases; };
+        std::vector<Sample> samples;
+        for (int tick = 0; tick < 600; ++tick) {
+            if (tick == 0 || tick == 240) {
+                for (int s = 0; s < 4; ++s) for (int i = 0; i < 64; ++i) {
+                    const int id = armies[s][i];
+                    if (!w.sides()[s].units[id].alive) continue;
+                    if (choke) w.orderMove(s, id, cx + ((s & 1) ? -6 : 6), cy + (i % 3));
+                    else {
+                        const int enemy = s ^ 2;
+                        const int target = armies[enemy][i];
+                        if (w.sides()[enemy].units[target].alive) w.orderAttackUnit(s, id, enemy, target);
+                    }
+                }
+            }
+            BattleProfile phases;
+            BattleProfile::active = &phases;
+            const auto begin = std::chrono::steady_clock::now();
+            w.tick();
+            const auto elapsed = std::chrono::steady_clock::now() - begin;
+            BattleProfile::active = nullptr;
+            samples.push_back({std::chrono::duration<double, std::milli>(elapsed).count(), phases});
+        }
+        std::sort(samples.begin(), samples.end(), [](const auto& a, const auto& b) { return a.ms < b.ms; });
+        Sample slow{};
+        const auto count = samples.size() / 100;
+        for (auto it = samples.end() - count; it != samples.end(); ++it) {
+            slow.ms += it->ms;
+            slow.phases.routeMs += it->phases.routeMs;
+            slow.phases.avoidanceMs += it->phases.avoidanceMs;
+            slow.phases.targetMs += it->phases.targetMs;
+        }
+        std::printf("4PLAY1 %s 256 tanks, p99=%.3f ms, slowest 1%% mean=%.3f route=%.3f avoidance=%.3f target=%.3f hash=%016llx\n",
+            choke ? "passage" : "two fronts", samples[samples.size()-count-1].ms, slow.ms/count,
+            slow.phases.routeMs/count, slow.phases.avoidanceMs/count, slow.phases.targetMs/count,
+            static_cast<unsigned long long>(worldSyncHash(w)));
+    }
+    return 0;
 }
 
 void testMultiplayerSkirmish() {
@@ -11957,6 +12052,7 @@ int main() {
         std::printf("%s\n", failures ? "FAILED" : "extended tests passed");
         return failures ? 1 : 0;
     }
+    if (const char* data = std::getenv("D2K_BENCH_4PLAY1_DATA")) return benchmarkMinorErg(data);
     if (std::getenv("D2K_BENCH_MP")) {
         Fixture f;
         auto w = f.world(64, 48);
@@ -11984,6 +12080,15 @@ int main() {
         const auto snap = std::chrono::steady_clock::now();
         for (int i = 0; i < 20; ++i) (void)saveWorldState(*w);
         const double snapshotMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - snap).count() / 20;
+        SaveWriter exact;
+        const auto both = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; ++i) {
+            writeSyncAndSnapshot(*w, scratch, exact);
+            hash = fnv1a64(scratch.data());
+        }
+        const double checkpointMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - both).count() / 20;
+        if (exact.data() != saveWorldState(*w) || hash != worldSyncHash(*w)) return 1;
+        std::printf("checkpoint_ms=%.3f ", checkpointMs);
         std::printf("idle600=%.2f move600=%.2f sync_ms=%.3f snapshot_ms=%.3f hash=%016llx\n",
                     idle, movement, hashMs, snapshotMs, static_cast<unsigned long long>(hash));
         return 0;
