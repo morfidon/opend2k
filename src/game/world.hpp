@@ -966,6 +966,7 @@ public:
 
     // Player orders, queued and executed at the start of the next tick (ProcessOrder 0x457810).
     void orderMove(int side, int unitIndex, int tileX, int tileY, bool append = false);  // order 0x13
+    const std::vector<MoveRoute>& moveRoutes() const { return moveRoutes_; }
     void orderStop(int side, int unitIndex);                        // ExecStopOrder 0x4576b0
     // ProcessOrder cases 0x14/0x15/0x16 for one unit (the Generate*Order filters are applied
     // by smartOrder; these check what ProcessOrder itself checks).

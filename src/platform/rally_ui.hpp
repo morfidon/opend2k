@@ -20,6 +20,9 @@ int selectedRallyFactory(const game::World& w, int side);
 // Rally click at world pixel (wx, wy): orders the point (or clears it on the factory itself).
 // Returns false when no rally factory is selected (the caller handles the click as usual).
 bool rallyClick(game::World& w, int side, int wx, int wy);
+void drawMoveRoutes(SDL_Renderer* r, const game::World& w, int side,
+                    const std::function<bool(float, float, float&, float&)>& project);
+
 // Flag at the rally point and a line from the factory, for the selected factory. camX/camY/zoom
 // map world pixels to the current render target.
 void drawRallyPoint(SDL_Renderer* r, const game::World& w, int side, float camX, float camY, float zoom);

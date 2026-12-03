@@ -4540,6 +4540,14 @@ void Session::renderFrame(Ui& ui) {
                          v ? double(v->turret) : double(u.facingTurret), u.facing, u.facingTurret, int(u.posSteps));
         }
     }
+    if (!paused_ && !chatOpen_ && !cheatsOpen_ && (SDL_GetModState() & SDL_KMOD_SHIFT)) {
+        drawMoveRoutes(r_, world, playerSide_, [&](float x, float y, float& sx, float& sy) {
+            if (view3d()) return view3d()->worldToScreen(x, y, 0, sx, sy);
+            sx = (x - cam.x) * cam.zoom;
+            sy = (y - cam.y) * cam.zoom;
+            return true;
+        });
+    }
     if (smooth) motion_.restore(world);
     if (!mapRenderer_->classicSelection && !peek) {  // Enhanced / 3D order markers (Original: puffs in MapRenderer)
         if (view3d())

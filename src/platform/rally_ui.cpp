@@ -1,6 +1,7 @@
 #include "platform/rally_ui.hpp"
 
 #include <cmath>
+#include <set>
 
 namespace d2k::platform {
 
@@ -89,6 +90,63 @@ void drawRallyPoint(SDL_Renderer* r, const game::World& w, int side,
     SDL_SetRenderDrawColor(r, 255, 226, 150, 200);
     const SDL_FRect ring{p.x - 6 * k, p.y - 2 * k, 12 * k, 4 * k};
     SDL_RenderRect(r, &ring);
+}
+
+void drawMoveRoutes(SDL_Renderer* r, const game::World& w, int side,
+                    const std::function<bool(float, float, float&, float&)>& project) {
+    if (side < 0 || side >= game::kMaxSides) return;
+    const auto& army = w.sides()[side];
+    using Tile = std::array<int, 2>;
+    std::set<Tile> markers;
+    std::set<std::pair<Tile, Tile>> sharedLegs;
+    const auto tilePoint = [&](Tile tile, SDL_FPoint& p) {
+        return project(tile[0] * 32.f + 16.f, tile[1] * 32.f + 16.f, p.x, p.y);
+    };
+    const auto moving = [](const game::Unit& u) {
+        return u.state == game::UnitState::Moving || u.state == game::UnitState::MovingToHarvest;
+    };
+    const auto segment = [&](const SDL_FPoint& a, const SDL_FPoint& b) {
+        SDL_SetRenderDrawColor(r, 18, 38, 22, 255);
+        SDL_RenderLine(r, a.x, a.y + 1, b.x, b.y + 1);
+        SDL_SetRenderDrawColor(r, 134, 235, 157, 255);
+        SDL_RenderLine(r, a.x, a.y, b.x, b.y);
+    };
+    const auto fromUnit = [&](const game::Unit& u, Tile dest) {
+        SDL_FPoint a, b;
+        if (project(float(game::fixToPixel(u.posX)), float(game::fixToPixel(u.posY)), a.x, a.y) && tilePoint(dest, b))
+            segment(a, b);
+    };
+    for (int i = army.firstUnit; i >= 0; i = army.nextObject(i)) {
+        const auto& u = army.units[i];
+        if (!u.selected || !moving(u)) continue;
+        Tile current{u.targetX, u.targetY};
+        fromUnit(u, current);
+        markers.insert(current);
+    }
+    for (const auto& route : w.moveRoutes()) {
+        if (route.side != side || route.unit < 0 || route.unit >= int(army.units.size()) || route.points.empty()) continue;
+        const auto& u = army.units[route.unit];
+        if (!u.alive || !u.selected || u.state == game::UnitState::Dead) continue;
+        Tile previous{u.targetX, u.targetY};
+        bool havePrevious = moving(u);
+        for (const Tile& next : route.points) {
+            if (!havePrevious) fromUnit(u, next);
+            else if (previous != next && sharedLegs.emplace(previous, next).second) {
+                SDL_FPoint a, b;
+                if (tilePoint(previous, a) && tilePoint(next, b)) segment(a, b);
+            }
+            markers.insert(next);
+            previous = next;
+            havePrevious = true;
+        }
+    }
+    for (Tile tile : markers) {
+        SDL_FPoint p;
+        if (!tilePoint(tile, p)) continue;
+        const SDL_FPoint diamond[] = {{p.x, p.y - 4}, {p.x + 4, p.y}, {p.x, p.y + 4}, {p.x - 4, p.y}, {p.x, p.y - 4}};
+        SDL_SetRenderDrawColor(r, 238, 255, 201, 255);
+        SDL_RenderLines(r, diamond, 5);
+    }
 }
 
 }  // namespace d2k::platform
