@@ -513,7 +513,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
         }
     }
     if (classicSelection) drawCursorPuffs(cam);  // Display__DrawBattlefield: after BlitBullets, before the shroud
-    if (!classicSelection) {
+    if (!classicSelection || allHealthBarsHeld) {
         FrameProbe::Scope ps("hpBars");
         drawHealthBars(w, cam);
     }
@@ -2454,17 +2454,22 @@ void MapRenderer::drawBar(float x, float y, float bw, float bh, float frac) {
 // corner brackets around selected buildings, and unselected unit bars (Always), drawn above the
 // objects and under the shroud.
 void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
+    const bool all = allHealthBarsHeld || healthBars == 2;
+    const auto hidden = [&](int x, int y) {
+        return !w.inBounds(x, y) || w.outsideSight(x, y) || (showShroud && (w.cell(x, y).shroud & 0xF) == 1);
+    };
     const float zoom = cam.zoom;
     const float z = std::round(std::clamp(std::sqrt(zoom), 1.0f, 2.0f) * 2) / 2;
     const float ox = std::round(cam.x * zoom), oy = std::round(cam.y * zoom);
     for (const auto& side : w.sides()) {
         for (int i = side.firstBuilding; i >= 0; i = side.nextObject(i)) {
             const auto& b = side.buildings[i];
-            if (!b.alive || w.outsideSight(b.tileX, b.tileY) || b.state == 17 || (b.flags & 0x100000)) continue;
+            if (!b.alive || hidden(b.tileX, b.tileY) || b.state == 17 || (b.flags & 0x100000)) continue;
+            if (classicSelection && b.selected) continue;  // already drawn with the classic selection box
             const auto& t = templates_.bin.buildings[b.type];
             if (t.specialBehavior == game::building_behaviour::kConcrete || t.hitPoints == 0) continue;
             const float frac = std::clamp(float(b.health) / float(t.hitPoints), 0.f, 1.f);
-            if (!b.selected && (healthBars == 0 || (healthBars == 1 && frac >= 1.0f))) continue;
+            if (!all && !b.selected && (healthBars == 0 || frac >= 1.0f)) continue;
             // The whole footprint (tilesOccupiedAll: the art including its skirt rows), the same
             // box for every building type; the bar centred over it at the top of the drawn art
             // (the original anchors its box there too: Y - main.yoff, rendering.md §3).
@@ -2530,7 +2535,7 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
         }
         // Own units' control-group badges, left of the health bar (drawSelection's bar for selected
         // units: no altitude; the Always bar below: posY - posZ).
-        if (groupNumbers > 0 && groupFont && &side == &w.sides()[playerSide])
+        if (!classicSelection && groupNumbers > 0 && groupFont && &side == &w.sides()[playerSide])
             for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
                 const auto& u = side.units[i];
                 const int grp = groupOf(u);
@@ -2544,10 +2549,12 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
                 const float h = std::round(half * zoom);
                 drawGroupBadge(r_, groupFont, grp, cx - h - std::round(2 * z), cy - h - std::round(5 * z) + std::round(1.5f * z), z);
             }
-        if (healthBars != 2) continue;
+        if (!all) continue;
         for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
             const auto& u = side.units[i];
-            if (!u.alive || w.outsideSight(u.tileX(), u.tileY()) || u.selected || (u.flags & 0x1200100) || u.state == game::UnitState::Dead) continue;
+            if (!u.alive || hidden(u.tileX(), u.tileY()) || (u.flags & 0x1200100) || u.state == game::UnitState::Dead) continue;
+            // Classic flyers have no selection bar of their own.
+            if (u.selected && !(classicSelection && (u.flags & game::unit_flags::kFlying))) continue;
             if ((u.flags & 0x4) && u.side != playerSide) continue;  // cloaked enemies
             const auto& t = templates_.bin.units[u.type];
             if (t.hitPoints == 0) continue;
