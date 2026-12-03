@@ -89,7 +89,7 @@ private:
     void drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const game::QueueState& q, int house, UiSkin::Bezel st);
     void drawReadyText(const SDL_FRect& rc, const char* text);
     void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st);
-    void drawPower(const game::World& w, int side);
+    void drawPower(unsigned percent);
     void drawFooter(float mouseX, float mouseY);
     int arrowAt(float x, float y) const;
     SDL_FRect arrowRect(int i) const;

@@ -470,10 +470,10 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
 
 // FUN_00425860: the grey bar, then the bottom `percent` pixels (max 200) in red (< 51 %),
 // yellow (< 100 %) or green.
-void ClassicSidebar::drawPower(const game::World& w, int side) {
+void ClassicSidebar::drawPower(unsigned percent) {
     const int px = kPowerX + dx_, py = kPowerY + extraRows_;  // high-res: anchored to the bottom
     blit(uiFrame(kFramePowerGrey), px, py);
-    const int p = int(std::min<std::uint32_t>(w.economy(side).powerPercent, kPowerH));
+    const int p = int(std::min<std::uint32_t>(percent, kPowerH));
     const int band = p < 100 ? (p < 0x33 ? 1 : 2) : 3;
     const Tex& bar = uiFrame(kFramePowerGrey + band);
     if (p > 0) blitPart(bar, 0, kPowerH - p, bar.w, p, px, py + kPowerH - p);
@@ -510,7 +510,8 @@ void ClassicSidebar::drawText(const std::string& text, int x, int y, const SDL_C
 }
 
 // Display__DrawNormalSideBarMenu 0x426e80.
-void ClassicSidebar::drawStrips(const game::World& w, int side) {
+int ClassicSidebar::drawStrips(const game::World& w, int side, int mouseX, int mouseY) {
+    int hoverConsumption = 0;
     const auto& T = assets_.templates.bin;
     const int house = w.sides()[side].house;
     // Ready/Hold font colour: r = b = 20 + t, g = 210 + t, t cycling 0..40 per drawn frame.
@@ -546,6 +547,9 @@ void ClassicSidebar::drawStrips(const game::World& w, int side) {
                 const int idx = first + i, y = y0 + i * kIconH;
                 if (idx < 0 || idx >= int(list.size())) { blitClipped(icon(kDataFrameEmptyIcon, -1, false), x, y); continue; }
                 const auto& opt = list[std::size_t(idx)];
+                if (mouseX >= x && mouseX < x + kIconW && mouseY >= std::max(y, kPanelsY) &&
+                    mouseY < std::min(y + kIconH, stripBottom))
+                    hoverConsumption = T.buildings[opt.type].powerConsumption;
                 if (!q.active) { blitClipped(icon(opt.iconFrame, house, false), x, y); continue; }
                 if (buildingIconGreyed(q, opt.type)) { blitClipped(icon(opt.iconFrame, house, true), x, y); continue; }
                 blitClipped(workIcon(0, opt.iconFrame, house, q.progress >> 6), x, y);
@@ -585,6 +589,7 @@ void ClassicSidebar::drawStrips(const game::World& w, int side) {
             }
         }
     }
+    return hoverConsumption;
 }
 
 // Not original (extended production queue, re/notes/economy.md §10): the type's queued count
@@ -822,8 +827,13 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
         } else if (gx < lx + kIconW) {
             const auto list = w.buildableBuildings(side);
             const int idx = scroll_[0] + row;
-            if (idx >= 0 && idx < int(list.size()))
-                show(buildingName(list[std::size_t(idx)].type), list[std::size_t(idx)].cost, ax, ay, lx, yellow);
+            if (idx >= 0 && idx < int(list.size())) {
+                const auto& option = list[std::size_t(idx)];
+                const auto eco = w.economy(side);
+                const auto after = eco.powerPercentAfter(T.buildings[option.type].powerConsumption);
+                show(buildingName(option.type) + "  " + text("Power") + " " + std::to_string(eco.powerPercent) +
+                     "% -> " + std::to_string(after) + "%", option.cost, ax, ay, kPowerX + dx_ - 2, yellow);
+            }
         } else if (gx > rx) {
             const auto list = w.buildableUnits(side);
             const int idx = scroll_[1] + row;
@@ -893,11 +903,12 @@ void ClassicSidebar::draw(const game::World& w, int side, float camX, float camY
     SDL_SetRenderScale(r_, float(scale_), float(scale_));
     drawBackdrop();
     drawRadar(w, side, camX, camY);
-    drawPower(w, side);
+    int hoverConsumption = 0;
     drawCredits(w, side);
-    if (page_ == Page::Normal) drawStrips(w, side);
+    if (page_ == Page::Normal) hoverConsumption = drawStrips(w, side, int(mouseX) / scale_, int(mouseY) / scale_);
     else if (page_ == Page::Starport) drawStarportPage(w, side);
     else drawUpgradePage(w, side);
+    drawPower(w.economy(side).powerPercentAfter(hoverConsumption));
     drawButtons();
     if (tooltips) drawTooltip(w, side, camX, camY, mouseX, mouseY);
     // Display__DrawMissionTimer 0x4255e0: timer, then the message lines (newest first).

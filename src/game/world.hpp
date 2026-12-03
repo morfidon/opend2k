@@ -597,6 +597,7 @@ struct SideEconomy {
     std::int32_t cash = 0, spice = 0, storage = 0;  // CashReal, SpiceReal, MaxStorage
     std::int32_t cashDrip = 0, spiceDrip = 0;       // pending (not yet paid out) changes
     std::uint32_t powerOutput = 0, powerDemand = 0, powerPercent = 0;
+    std::uint32_t powerPercentAfter(std::int32_t consumption) const;
 };
 struct UpgradeUnlocks {
     std::vector<int> buildings, units;  // production template IDs newly available at the next level

@@ -115,6 +115,19 @@ void World::updateStorage() {
 // Power: FUN_0044aae0 calls FUN_0046ca00 for all sides, then plays the local player's
 // power-down / power-up / radar-online sounds.
 
+std::uint32_t SideEconomy::powerPercentAfter(std::int32_t consumption) const {
+    if (consumption == 0) return powerPercent;
+    std::uint64_t output = powerOutput, demand = powerDemand;
+    if (consumption > 0) {
+        demand += consumption;
+    } else {
+        // The first producing building activates the base allowance on both sides.
+        if (output == 0) { output += 200; demand += 200; }
+        output += -std::int64_t(consumption);
+    }
+    return static_cast<std::uint32_t>(output * 100 / demand);
+}
+
 void World::updatePower() {
     for (auto& s : sides_) {
         s.powerOutput = s.powerDemand = s.powerPercent = 0;

@@ -65,3 +65,4 @@
 {"Secondary", "Arme secondaire", "Sekundärwaffe", "Secundaria", "Дополнительное"},
 {"Anti-air", "Antiaérien", "Flugabwehr", "Antiaérea", "ПВО"},
 {"No standard weapon", "Sans arme standard", "Keine Standardwaffe", "Sin arma estándar", "Без штатного оружия"},
+{"Power after construction: %u%% -> %u%%", "Énergie après construction : %u%% -> %u%%", "Strom nach dem Bau: %u%% -> %u%%", "Energía tras construir: %u%% -> %u%%", "Энергия после постройки: %u%% -> %u%%"},

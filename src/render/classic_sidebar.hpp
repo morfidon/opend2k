@@ -148,9 +148,9 @@ private:
     void buildFrame();
     void drawBackdrop();
     void drawRadar(const game::World& w, int side, float camX, float camY);
-    void drawPower(const game::World& w, int side);
+    void drawPower(unsigned percent);
     void drawCredits(const game::World& w, int side);
-    void drawStrips(const game::World& w, int side);
+    int drawStrips(const game::World& w, int side, int mouseX, int mouseY);
     void drawUpgradePage(const game::World& w, int side);
     void drawStarportPage(const game::World& w, int side);
     void drawTooltip(const game::World& w, int side, float camX, float camY, float mouseX, float mouseY);

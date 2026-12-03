@@ -304,10 +304,10 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
     }
 }
 
-void Sidebar::drawPower(const game::World& w, int side) {
+void Sidebar::drawPower(unsigned percent) {
     // The original's power bar (FUN_00425860): the bottom min(percent, 200) / 200 filled in red
     // (< 51 %), yellow (< 100 %) or green; here a modern meter with a tick at 100 %.
-    const int pct = std::min(200, int(w.economy(side).powerPercent));
+    const int pct = int(std::min(200u, percent));
     const Colour c = pct < 51 ? Colour{230, 70, 50, 255} : pct < 100 ? Colour{240, 200, 60, 255} : Colour{90, 220, 90, 255};
     skin_.meter(power_, pct / 200.0f, c, 0.5f);
 }
@@ -401,7 +401,7 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
 
     // Power meter along the left edge.
     power_ = SDL_FRect{area.x + skin_.px(4), area.y + skin_.px(4), skin_.px(7), footer_.y - skin_.px(2) - (area.y + skin_.px(4))};
-    drawPower(w, side);
+    auto powerPercent = w.economy(side).powerPercent;
 
     // Tabs: pick the first tab with something in it when the current one is empty.
     if (items(tab_, w, side).empty()) {
@@ -464,6 +464,8 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         if (it.rc.y + it.rc.h < inner.y || it.rc.y > inner.y + inner.h) continue;
         const bool hover = it.kind != Item::Header && it.kind != Item::Cancel && inRect(it.rc, mouseX, mouseY) &&
                            inRect(inner, mouseX, mouseY);
+        if (hover && it.kind == Item::Building)
+            powerPercent = w.economy(side).powerPercentAfter(w.rules().templates->bin.buildings[it.type].powerConsumption);
         drawItem(it, w, side, hover || (it.kind == Item::Cancel && inRect({it.rc.x + it.rc.w - skin_.px(46), it.rc.y, skin_.px(46), it.rc.h}, mouseX, mouseY)));
     }
     if (laid_.empty()) {
@@ -474,6 +476,7 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         skin_.label(msg, tx, ty, UiSkin::kDim);
     }
     SDL_SetRenderClipRect(skin_.renderer(), nullptr);
+    drawPower(powerPercent);
     // Scroll hint: a soft shadow at the tray edge that has more content beyond it.
     if (s > 0) for (int i = 0; i < 4; ++i) skin_.fill({inner.x, inner.y + i * k, inner.w, k}, Colour{0, 0, 0, Uint8(120 - 30 * i)});
     if (s + inner.h < contentH_ - 1)
@@ -667,10 +670,14 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             }
             break;
         case Item::Building: {
+            maxX = std::min(maxX, power_.x - skin_.px(2));  // keep the preview meter visible beside the tooltip
             const game::QueueState q = w.buildingQueue(side);
             lines.push_back({buildingName(w, it.type), gold});
             lines.push_back({"$" + std::to_string(it.cost), gold});
             const int power = w.rules().templates->bin.buildings[it.type].powerConsumption;
+            const auto eco = w.economy(side);
+            const auto after = eco.powerPercentAfter(power);
+            lines.push_back({trf("Power after construction: %u%% -> %u%%", eco.powerPercent, after), after < 100 ? UiSkin::kBad : good});
             if (power) lines.push_back({std::string(power < 0 ? tr("Output") : tr("Demand")) + "  " + std::to_string(std::abs(power)), hint});
             if (q.active && q.type == it.type) {
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});

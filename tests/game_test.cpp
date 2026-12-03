@@ -1476,10 +1476,15 @@ void testPowerBalance() {
     EcoFixture fx;
     auto w = fx.world(32, 32, kBuildRock);
     Side& s = w->sides()[0];
+    CHECK(w->economy(0).powerPercentAfter(-200) == 200);  // first generator also activates the base allowance
+    CHECK(w->economy(0).powerPercentAfter(100) == 0);
     w->addBuilding(0, kYard, 2, 2, true);    // produces 20
     w->addBuilding(0, kHeavy, 10, 2, true);  // consumes 100
     w->tick();
     CHECK(s.powerOutput == 220 && s.powerDemand == 300 && s.powerPercent == 73);
+    CHECK(w->economy(0).powerPercentAfter(-200) == 140);  // matches the Wind Trap placed below
+    CHECK(w->economy(0).powerPercentAfter(100) == 55);
+    CHECK(w->economy(0).powerPercentAfter(0) == s.powerPercent);
     const int wi = w->addBuilding(0, kWind, 6, 8, true);  // produces 200
     w->tick();
     CHECK(s.powerOutput == 420 && s.powerPercent == 140);
