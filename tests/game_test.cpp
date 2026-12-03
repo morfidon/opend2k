@@ -1858,6 +1858,34 @@ void testStarportPurchase() {
                 t);
 }
 
+void testStarportBlockedDelivery() {
+    PortFixture fx;
+    auto w = fx.world(40, 40, kBuildRock);
+    auto& s = w->sides()[0];
+    s.cash = 5000;
+    w->addBuilding(0, kPort, 20, 6, true);
+    WorldTestAccess::initStarport(*w, 0);
+    CHECK(w->addUnit(0, kTrike, 21, 7, 21, 7, 0, 0) >= 0);  // frigate's unloading tile
+    s.starportStock[kTank] = 2;
+    CHECK(w->orderStarportPick(0, kTank) && w->orderStarportPick(0, kTank));
+    w->tick();
+    CHECK(w->orderStarportPurchase(0));
+    w->tick();
+    auto slots = s.freeList;
+    s.freeList.clear();  // no slot for the frigate
+    const auto due = s.deliveries[0].time;
+    while (w->gameTicks() < due + 100) w->tick();
+    CHECK(s.deliveries[0].active && !s.deliveries[0].started);
+    s.deliveries[0].started = true;  // recover a pending order written by an older build
+    s.freeList.push_back(slots.back());  // frigate can spawn, cargo still cannot
+    slots.pop_back();
+    for (int i = 0; i < 2500; ++i) w->tick();
+    CHECK(countUnits(s, kFrigateU) == 1 && countUnits(s, kTank) == 0 && w->starportBusy(0));
+    s.freeList.insert(s.freeList.end(), slots.begin(), slots.end());
+    for (int i = 0; i < 6000 && w->starportBusy(0); ++i) w->tick();
+    CHECK(countUnits(s, kTank) == 2 && !s.deliveries[0].active && !w->starportBusy(0));
+}
+
 // Starport upkeep: prices cost - var .. cost - 1 (var = cost * CostVariationPercent / 100),
 // re-rolled every starportUpdateDelay/8 calls only while nothing is picked; stock grows to 5.
 void testStarportPrices() {
@@ -12008,6 +12036,7 @@ int main() {
     testDeployRules();
     testFreeHarvesterDelivery();
     testStarportPurchase();
+    testStarportBlockedDelivery();
     testStarportPrices();
     testStarportLost();
     testAirStrike();
