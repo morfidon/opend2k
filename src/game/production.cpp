@@ -187,7 +187,7 @@ void World::updateIcons(int side) {
     auto housesOf = [&](int g) { return g >= 0 && g < formats::kMaxBuildingTypes ? houses[g] : 0; };
     // Not original (docs/multiplayer.md section 11): an Emperor co-op partner (own base) may build the Imperial palace at the
     // tech level the three houses' palaces need; its stock tech level -1 is read as 255, so nobody else ever can.
-    const bool imperialPartner = s.house == 3 && coopPartner() == side;
+    const bool playableEmperor = s.house == 3 && (coopPartner() == side || (skirmish && multiplayer() && isHuman(side)));
     const auto palaceTech = [&]() {  // the palaces of the three houses: the same prerequisites, a positive tech level (7)
         std::uint8_t best = 255;
         for (int i = 0; i < T.buildingCount; ++i) {
@@ -205,7 +205,7 @@ void World::updateIcons(int side) {
         for (int i = 0; i < T.buildingCount; ++i) {
             const auto& t = T.buildings[i];
             bool ok = t.prereq1BuildingGroup != -1 && (t.prereq1OwnerHouse & housesOf(t.prereq1BuildingGroup)) != 0;
-            const bool imperialPalace = imperialPartner && isImperialPalaceTemplate(t);
+            const bool imperialPalace = playableEmperor && isImperialPalaceTemplate(t);
             if (tech < (imperialPalace ? palaceTech() : static_cast<std::uint8_t>(t.techLevelBuild))) ok = false;
             if (upgradesOf(t.prereq1BuildingGroup) < t.prereq1UpgradesNeeded) ok = false;
             if (t.prereq2BuildingGroup != -1) {

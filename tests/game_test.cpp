@@ -9599,7 +9599,7 @@ int benchmarkMinorErg(const std::string& data) {
 
 void testMultiplayerSkirmish() {
 #ifdef D2K_GAME_DATA_DIR
-    const std::string data = D2K_GAME_DATA_DIR, bin = data + "/bin";
+    const std::string data = std::getenv("D2K_SKIRMISH_TEST_DATA") ? std::getenv("D2K_SKIRMISH_TEST_DATA") : D2K_GAME_DATA_DIR, bin = data + "/bin";
     const std::string mapPath = formats::findFileNoCase(data + "/maps", "4PLAY1.MAP");
     const std::string misPath = formats::findFileNoCase(data + "/maps", "_SPAWN.MIS");
     const std::string tpPath = formats::findFileNoCase(bin, "TECHPOS.BIN");
@@ -9627,6 +9627,50 @@ void testMultiplayerSkirmish() {
     auto makeFor = [&](const MpStart& s) {
         return [&, s]() { return std::make_unique<World>(map, mis, tileAtr, tileData, rules, skirmishSetupOf(s, &techPos)); };
     };
+    {
+        net::LobbyState lobby;
+        lobby.set.map = start.map;
+        lobby.set.techLevel = 7;
+        lobby.set.unitCount = 3;
+        lobby.players.resize(2);
+        lobby.players[1].house = 3;
+        auto imperial = net::startFromLobby(lobby, 4242);
+        auto w = makeFor(imperial)();
+        auto& sd = w->sides()[1];
+        CHECK(sd.house == 3 && w->isHuman(1));
+        int count = 0, mcvs = 0;
+        for (int i = sd.firstUnit; i >= 0; i = sd.nextObject(i)) {
+            ++count;
+            mcvs += w->unitTemplate(sd.units[i]).specialBehavior == behaviour::kMcv;
+        }
+        CHECK(mcvs == 1 && count > 1);
+        auto building = [&](const char* name) {
+            for (int i = 0; i < templates->bin.buildingCount; ++i)
+                if (templates->buildingName(i) == name) return i;
+            return -1;
+        };
+        int x = 4;
+        for (auto name : {"IMPERIAL CONSTRUCTION YARD", "HARKONNEN WIND TRAP", "HARKONNEN REFINERY",
+                          "HARKONNEN BARRACKS", "HARKONNEN OUTPOST", "IMPERIAL HEAVY FACTORY", "HARKONNEN RESEARCH CENTRE"}) {
+            const int type = building(name);
+            CHECK(type >= 0);
+            if (type < 0) return;
+            w->addBuilding(1, type, x, 6, false);
+            x += 4;
+        }
+        sd.upgrades[templates->bin.buildings[building("IMPERIAL HEAVY FACTORY")].buildingGroup] = 1;
+        w->updateIcons(1);
+        const int palace = building("IMPERIAL PALACE");
+        CHECK(palace >= 0 && w->orderBuildBuilding(1, palace));
+        if (palace < 0) return;
+        w->addBuilding(1, palace, x, 6, false);
+        w->updateIcons(1);
+        bool recruits = false;
+        for (const auto& option : w->buildableUnits(1))
+            if (templates->unitName(option.type) == "SARDAUKAR") recruits = w->orderBuildUnit(1, option.type);
+        CHECK(recruits);
+        std::printf("4PLAY1 Imperial lobby: %d starting units, %d MCV, Sardaukar recruitment %s\n", count, mcvs, recruits ? "ok" : "failed");
+    }
     const WorldFactory make = makeFor(start);
     {
         auto w = make();

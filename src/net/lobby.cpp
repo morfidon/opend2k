@@ -415,7 +415,7 @@ game::MpStart startFromLobby(const LobbyState& s, std::uint32_t seed) {
         q.name = p.name.empty() ? "Player " + std::to_string(k + 1) : p.name;
         q.human = true;
         q.peer = k;
-        q.house = t.mode == LobbyMode::CoopCampaign ? p.house : std::clamp(p.house, 0, 2);  // only a co-op partner may be 3 / 6
+        q.house = t.mode == LobbyMode::CoopCampaign ? p.house : std::clamp(p.house, 0, 3);  // Emperor is also playable in skirmish
         q.color = p.color;
         q.customRgb = p.customRgb;
         q.team = p.team;

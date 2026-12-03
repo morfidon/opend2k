@@ -237,7 +237,7 @@ World::World(const formats::MapFile& map, const formats::MisFile& mission, const
     }
     sides_[mySide_].house = setup.playerHouse;  // UNCERTAIN: other non-AI sides keep the .MIS house
     for (int h = 0; h < static_cast<int>(setup.humans.size()) && h < kMaxSides; ++h)
-        sides_[h].house = std::clamp(setup.humans[static_cast<std::size_t>(h)].house, 0, 2);
+        sides_[h].house = std::clamp(setup.humans[static_cast<std::size_t>(h)].house, 0, 3);
     if (!setup.humans.empty()) applyTeams(setup, humans);
     aiInit(&mission);
     timerValue_ = mission.timeLimit;  // (MP maps have no events)

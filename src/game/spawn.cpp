@@ -7,6 +7,7 @@
 #include "game/geometry.hpp"
 #include "game/spice_tables.hpp"
 #include "game/world.hpp"
+#include "game/coop.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -222,7 +223,7 @@ void World::spawnMapObjects(const formats::MapFile& map, const formats::TileAtr&
                     if (e.unitGroup[0] == -1) continue;
                     int ux = std::clamp(sx + e.dx, 0, width_ - 1), uy = std::clamp(sy + e.dy, 0, height_ - 1);
                     const int house = sides_[p].house;
-                    if (house >= 0 && house <= 2) type = myVersionOfUnit(T, static_cast<std::uint8_t>(e.unitGroup[house]), house);
+                    if (house >= 0 && house <= 3) type = myVersionOfUnit(T, static_cast<std::uint8_t>(e.unitGroup[coopTechposColumn(house)]), house);
                     nearestFreeTile(ux, uy, 6);
                     if (type >= 0) addUnit(p, type, ux, uy, ux, uy, 0, 0);
                 }

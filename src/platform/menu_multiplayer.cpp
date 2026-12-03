@@ -1292,8 +1292,8 @@ MenuResult Menu::pageLobby() {
             // House.
             if (!p.human) {
                 cycle(cols[1], 70, tr("Random"), false, theme::kDim);
-            } else if (cycle(cols[1], 70, tr(kHouseNames[std::clamp(want.house, 0, 2)]), mine)) {
-                want.house = (want.house + 1) % 3;
+            } else if (cycle(cols[1], 70, want.house == 3 ? "Sardaukar" : tr(kHouseNames[std::clamp(want.house, 0, 2)]), mine)) {
+                want.house = (want.house + 1) % 4;
                 changed = true;
             }
             // Colour.
