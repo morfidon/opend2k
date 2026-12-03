@@ -423,11 +423,6 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
         // cleared and filled as the shroud lifts).
         const formats::Rgba kSpice = rgb24(0x646464), kSand = rgb24(0x1e1e1e), kDrive = rgb24(0x3c3232),
                             kRock = rgb24(0x464646), kWorm = rgb24(0xc6b5a5);
-        auto sideColour = [&](int s) {
-            int house = ::d2k::render::sideColour(w, s);
-            if (house < 0 || house >= formats::kColourRows) house = 0;
-            return assets_.colours[house][8];  // FUN_00461fb0: COLOURS.BIN shade 8
-        };
         radarPx_.assign(std::size_t(mw) * mh, 0xFF000000u);
         for (int y = 0; y < mh; ++y)
             for (int x = 0; x < mw; ++x) {
@@ -435,7 +430,7 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
                 if ((c.shroud & 0xF) == 1) continue;
                 const std::uint32_t f = c.flags;
                 formats::Rgba col;
-                if ((f & game::cell_flags::kBuilding) && !w.outsideSight(x, y)) col = sideColour(int(f & game::cell_flags::kOwnerMask));
+                if ((f & game::cell_flags::kBuilding) && !w.outsideSight(x, y)) col = sideBaseColour(w, int(f & game::cell_flags::kOwnerMask), assets_.colours);
                 else if (f & game::cell_flags::kSpiceMask) col = kSpice;
                 else if (f & game::cell_flags::kSand) col = kSand;
                 else if (f & game::cell_flags::kDriveOn) col = kDrive;
@@ -447,7 +442,7 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
         // hidden, flying units only when ornithopters.
         for (int s = 0; s < int(w.sides().size()); ++s) {
             const auto& sd = w.sides()[s];
-            const formats::Rgba col = sideColour(s);
+            const formats::Rgba col = sideBaseColour(w, s, assets_.colours);
             for (int i = sd.firstUnit; i != -1; i = sd.nextObject(i)) {
                 const auto& u = sd.units[i];
                 const int x = u.tileX(), y = u.tileY();

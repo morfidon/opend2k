@@ -52,24 +52,19 @@ void Minimap::rebuild(const game::World& w, int side, bool blank) {
             auto& colour = px[std::size_t(y) * w_ + x];
             if (w.outsideSight(x, y)) colour = 0xFF000000u | ((colour & 0xFEFEFEu) >> 1);
         }
-    auto sideColour = [&](int s) {
-        int house = ::d2k::render::sideColour(w, s);
-        if (house < 0 || house >= formats::kColourRows) house = 0;
-        return colours_[house][8];  // FUN_00461fb0: COLOURS.BIN shade 8
-    };
     // Buildings: every unshrouded cell the building's flags mark (the original's cell owner).
     for (int y = 0; y < h_; ++y)
         for (int x = 0; x < w_; ++x) {
             const auto& c = w.cell(x, y);
             if ((c.shroud & 0xF) == 1 || w.outsideSight(x, y) || !(c.flags & game::cell_flags::kBuilding)) continue;
-            px[static_cast<std::size_t>(y) * w_ + x] = sideColour(int(c.flags & game::cell_flags::kOwnerMask));
+            px[static_cast<std::size_t>(y) * w_ + x] = sideBaseColour(w, int(c.flags & game::cell_flags::kOwnerMask), colours_);
         }
     // Units (FUN_00426000): only where the whole shroud byte is 0 (not the low nibble: a "clear"
     // quirk cell keeping its variant hides them); enemy cloaked units hidden; flyers only ornithopters.
     const formats::Rgba worm = 0xFF000000u | (0xa5u << 16) | (0xb5u << 8) | 0xc6u;
     for (int s = 0; s < int(w.sides().size()); ++s) {
         const auto& sd = w.sides()[s];
-        const formats::Rgba col = sideColour(s);
+        const formats::Rgba col = sideBaseColour(w, s, colours_);
         for (int i = sd.firstUnit; i != -1; i = sd.nextObject(i)) {
             const auto& u = sd.units[i];
             const int x = u.tileX(), y = u.tileY();

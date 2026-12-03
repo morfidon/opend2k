@@ -21,6 +21,12 @@ inline int sideColour(const game::World& w, int side) {
     return c >= 0 && c < 8 ? c : int(w.sides()[std::size_t(side)].house);
 }
 
+// Shade 8 is the base colour used for units and buildings on the radar.
+inline formats::Rgba sideBaseColour(const game::World& w, int side, const formats::HouseColours& colours) {
+    const int row = sideColour(w, side);
+    return colours[row >= 0 && row < formats::kColourRows ? row : 0][8];
+}
+
 // The generated ramps of the free colours (docs/multiplayer.md "Free colours"): table row 8 + side for each human
 // side of the game start that picked one. Before the first draw; every peer computes the same rows.
 inline void fillCustomColours(formats::HouseColours& table, const game::MpStart& start) {

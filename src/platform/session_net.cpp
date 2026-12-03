@@ -12,6 +12,7 @@
 #include "platform/session.hpp"
 #include "platform/ui.hpp"
 #include "render/ui_text.hpp"
+#include "render/side_colour.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -626,8 +627,11 @@ void Session::drawNetBoard(Ui& ui) {
         const game::MpPlayer& pl = st.players[static_cast<std::size_t>(p)];
         const bool me = pl.human && p == ns.localPlayer();
         if (me) ui.fill({box.x + 4 * s, y - 2 * s, w - 8 * s, lineH}, Colour{255, 200, 120, 26});
-        ui.text(ui.ellipsize(pl.name, cSide - cName - 6 * s, s), cName, y, pl.human ? playerColour(p) : theme::kDim, s);
-        ui.text(std::to_string(st.sideOf(p) + 1), cSide, y, theme::kText, s);
+        const int side = st.sideOf(p);
+        const auto base = render::sideBaseColour(*world_, side, data_->colours);
+        const Colour armyColour{Uint8(base), Uint8(base >> 8), Uint8(base >> 16), 255};
+        ui.text(ui.ellipsize(pl.name, cSide - cName - 6 * s, s), cName, y, armyColour, s);
+        ui.text(std::to_string(side + 1), cSide, y, theme::kText, s);
         std::string state;
         if (!pl.human) state = tr("Computer");
         else if (ns.leftGame(p)) state = st.leaverAi ? tr("Left (computer)") : tr("Left");

@@ -11183,6 +11183,11 @@ void testLobbyGames() {
             formats::HouseColours table{};
             render::fillCustomColours(table, s);
             CHECK(render::sideColour(*w, 0) == formats::kCustomColourRow && render::sideColour(*w, 1) == formats::kCustomColourRow + 1 && render::sideColour(*w, 2) < 8);
+            CHECK(render::sideBaseColour(*w, s.sideOf(0), table) == formats::rgbToRgba(0x2850D0));
+            CHECK(render::sideBaseColour(*w, s.sideOf(1), table) == formats::rgbToRgba(0xD03030));
+            const int aiSide = s.sideOf(2);
+            table[w->playerColor(aiSide)][8] = formats::rgbToRgba(0x12AB34);
+            CHECK(render::sideBaseColour(*w, aiSide, table) == formats::rgbToRgba(0x12AB34));
             CHECK(table[8][8] == formats::rgbToRgba(0x2850D0) && table[9][8] == formats::rgbToRgba(0xD03030) && table[8][0] != table[8][15]);
             // Same start, no free colours: the presets, as before (the rng draws are untouched).
             MpStart p = s;
