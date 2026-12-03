@@ -127,14 +127,7 @@ Cursor pickCursor(const game::World& w, const CursorQuery& q) {
         }
         // The selected building itself: "make primary" when another of its kind exists
         // (MoreProductionBuildingsOfSameGroupExist 0x4432f0) and it is not primary yet.
-        const auto& t = w.buildingTemplate(*b);
-        bool producer = false;
-        switch (t.specialBehavior) {
-        case 2: case 7: case 8: case 9: case 0xb: case 0xc: case 0xd: case 0x11: case 0x12: case 0x13: producer = true; break;
-        default: break;
-        }
-        const bool several = t.buildingGroup < me.buildingsExistPerGroup.size() && me.buildingsExistPerGroup[t.buildingGroup] > 1;
-        return producer && several && !(b->flags & building_flags::kPrimary) ? Cursor::Deploy : Cursor::Arrow;
+        return w.canSetPrimary(*b) ? Cursor::Deploy : Cursor::Arrow;
     }
 
     // Units selected. Cloaked enemy units are invisible to the cursor.

@@ -1941,6 +1941,18 @@ bool Session::doHotkey(KeyAction a) {
     case KeyAction::Sell:
         if (!ended) cursorMode_ = 3, placingType_ = -1;
         return true;
+    case KeyAction::Upgrades:
+        if (!ended && (!world.upgradableBuildings(side).empty() || world.upgradeQueue(side).active)) {
+            if (classicUi()) classic_->showUpgradePage();
+            else sidebar_->showUpgrades(true);
+        }
+        return true;
+    case KeyAction::Starport:
+        if (!ended && world.starportOpen(side)) {
+            if (classicUi()) classic_->showStarportPage();
+            else sidebar_->showStarport(true);
+        }
+        return true;
     case KeyAction::SetPrimary:
         if (!ended) world.orderSetPrimarySelected(side);
         return true;
@@ -4709,7 +4721,11 @@ void Session::renderFrame(Ui& ui) {
         drawTacticalPauseMark(viewW_ / 2.0f, command_->topBarH() + skin_->px(peek ? 26 : 8), skin_->ts());
     // Hover tooltips (panel icons / buttons); not over menus.
     if (!paused_ && end == game::GameEnd::None) {
-        if (sidebar_->contains(mouseX_, mouseY_)) {
+        const SDL_FPoint pointer{mouseX_, mouseY_};
+        if (!touchInput_ && SDL_PointInRectFloat(&pointer, &minimapArea_)) {
+            skin_->tooltip({{shortcutLabel(KeyAction::CentreBase, keyContext()) + "  " + render::tr("Centre on base"), render::UiSkin::kSand}},
+                           mouseX_, mouseY_, float(outW_), float(outH_));
+        } else if (sidebar_->contains(mouseX_, mouseY_)) {
             sidebar_->drawTooltip(mouseX_, mouseY_, world, playerSide_, float(outW_), float(outH_));
         } else if (auto tip = command_->tooltipAt(mouseX_, mouseY_, world, playerSide_); !tip.empty()) {
             skin_->tooltip(tip, mouseX_, mouseY_, float(outW_), float(outH_));
@@ -4720,9 +4736,35 @@ void Session::renderFrame(Ui& ui) {
             const int tx = int(std::floor(wx / 32)), ty = int(std::floor(wy / 32));
             int side, index;
             if (world.inBounds(tx, ty) && !world.outsideSight(tx, ty) && (!mapRenderer_->showShroud || (world.shroudOf(world.viewSide(), tx, ty) & 0xF) != 1)) {
-                if (const auto* b = world.buildingAt(tx, ty, side, index))
-                    skin_->tooltip({{sidebar_->buildingName(world, b->type), render::UiSkin::kGold}}, mouseX_, mouseY_,
-                                   float(viewW_), float(viewH_));
+                std::vector<render::UiSkin::TipLine> lines;
+                auto hint = [&](KeyAction key, const char* text) {
+                    lines.push_back({shortcutLabel(key, keyContext()) + "  " + render::tr(text), render::UiSkin::kSand});
+                };
+                auto waypointHint = [&] {
+                    lines.push_back({render::tr(originalControls() ? "Shift + left click: add waypoint" : "Shift + right click: add waypoint"),
+                                     render::UiSkin::kSand});
+                };
+                const auto* u = world.unitAt(int(wx), int(wy), side, index);
+                if (u && (u->flags & game::unit_flags::kCloaked) && world.diplomacy(playerSide_, side) != 0) u = nullptr;
+                if (u && side == playerSide_ && u->selected && !(u->flags & game::unit_flags::kExcluded)) {
+                    lines.push_back({sidebar_->unitName(world, u->type), render::UiSkin::kGold});
+                    const int behavior = world.unitTemplate(*u).specialBehavior;
+                    if (world.canDeploy(side, index)) {
+                        if (behavior == game::behaviour::kMcv) hint(KeyAction::Deploy, "Deploy construction yard");
+                        if (behavior == game::behaviour::kDevastator) hint(KeyAction::Deploy, "Self-destruct");
+                    }
+                    hint(KeyAction::Stop, "Stop");
+                    hint(KeyAction::Scatter, "Scatter");
+                    if (ruleAttackMove()) hint(KeyAction::AttackMove, "Attack-move");
+                    waypointHint();
+                } else if (const auto* b = world.buildingAt(tx, ty, side, index)) {
+                    lines.push_back({sidebar_->buildingName(world, b->type), render::UiSkin::kGold});
+                    if (side == playerSide_ && b->selected && world.canSetPrimary(*b))
+                        hint(KeyAction::SetPrimary, "Make primary");
+                } else if (placingType_ < 0 && !u && (SDL_GetModState() & SDL_KMOD_SHIFT) && anyUnitSelected()) {
+                    waypointHint();
+                }
+                skin_->tooltip(lines, mouseX_, mouseY_, float(viewW_), float(viewH_));
             }
         }
     }

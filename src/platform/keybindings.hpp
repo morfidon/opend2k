@@ -12,6 +12,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <span>
+#include <string>
 
 namespace d2k::platform {
 
@@ -25,6 +26,8 @@ enum class KeyAction {
     Retreat,            // R   original: retreat order + RETREAT
     Repair,             // T   original: repair mode (as the REPAIR button)
     Sell,               // Y   original: sell mode (as the SELL button)
+    Upgrades,
+    Starport,
     SetPrimary,         // P   original: GenerateBuildingSetPrimaryOrder (selected buildings)
     CentreBase,         // H   original: centre on the base (primary construction yard)
     NextUnit,           // N   original: SelectNextUnit + centre on it
@@ -62,6 +65,7 @@ std::span<const KeyBinding> keyBindings();
 KeyAction resolveKey(SDL_Scancode sc, SDL_Keymod mod, KeyContext ctx);
 // A held-key action (camera turn / tilt): true when any binding of `action` valid in `ctx` is down in `keys`.
 bool actionHeld(KeyAction action, const bool* keys, int keyCount, KeyContext ctx);
+std::string shortcutLabel(KeyAction action, KeyContext ctx);
 // The first scancode of an action valid in `ctx` (SDL_SCANCODE_UNKNOWN: none).
 SDL_Scancode actionScancode(KeyAction action, KeyContext ctx);
 

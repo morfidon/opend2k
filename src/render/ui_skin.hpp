@@ -85,7 +85,7 @@ public:
     };
     enum class State { Normal, Hot, Pressed, Disabled, Lit };
     // A volumetric plate with a vector icon (left of the label when there is one) and a label.
-    void button(const SDL_FRect& r, Icon icon, State s, const std::string& text = "");
+    void button(const SDL_FRect& r, Icon icon, State s, const std::string& text = "", float rightInset = 0);
 
     // A bare vector icon (no plate) in a size x size box at (x, y), tinted `c`, with a soft dark
     // shadow so it reads over the battlefield (phone layout top bar and buttons).

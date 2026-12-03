@@ -14,6 +14,8 @@ constexpr KeyBinding kBindings[] = {
     {A::Retreat, SDL_SCANCODE_R, false, S::Both, V::Any, true, "Retreat"},
     {A::Repair, SDL_SCANCODE_T, false, S::Both, V::Any, true, "Repair mode"},
     {A::Sell, SDL_SCANCODE_Y, false, S::Both, V::Any, true, "Sell mode"},
+    {A::Upgrades, SDL_SCANCODE_U, false, S::Both, V::Any, false, "Open upgrades"},
+    {A::Starport, SDL_SCANCODE_O, false, S::Both, V::Any, false, "Open Starport"},
     {A::SetPrimary, SDL_SCANCODE_P, false, S::Original, V::Any, true, "Make the selected building primary"},
     {A::SetPrimary, SDL_SCANCODE_P, true, S::Modern, V::Any, false, "Make the selected building primary"},
     {A::PauseMenu, SDL_SCANCODE_P, false, S::Modern, V::Any, false, "In-game menu"},
@@ -63,6 +65,13 @@ bool actionHeld(KeyAction action, const bool* keys, int keyCount, KeyContext ctx
     for (const KeyBinding& b : kBindings)
         if (b.action == action && active(b, ctx) && int(b.scancode) < keyCount && keys[b.scancode]) return true;
     return false;
+}
+
+std::string shortcutLabel(KeyAction action, KeyContext ctx) {
+    for (const KeyBinding& b : kBindings)
+        if (b.action == action && active(b, ctx))
+            return std::string(b.shift ? "Shift+" : "") + SDL_GetScancodeName(b.scancode);
+    return {};
 }
 
 SDL_Scancode actionScancode(KeyAction action, KeyContext ctx) {

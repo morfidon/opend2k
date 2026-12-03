@@ -8,11 +8,13 @@
 #include "platform/session.hpp"
 #include "game/world.hpp"
 #include "render3d/renderer3d.hpp"
+#include "render/sidebar.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace d2k::platform {
@@ -40,6 +42,31 @@ void Session::inputCheck() {
         if constexpr (sizeof...(a) == 0) SDL_Log("%s", fmt);
         else SDL_Log(fmt, a...);
     };
+    // Run with D2K_INPUT_CHECK=pages on a normal base or --sidebar-page demo-base.
+    if (std::string_view(std::getenv("D2K_INPUT_CHECK")) == "pages") {
+        for (auto controls : {Settings::Controls::Original, Settings::Controls::Modern}) {
+            settings_.controls = controls;
+            auto checkPage = [&](SDL_Scancode sc, bool enabled) {
+                const bool upgrades = sc == SDL_SCANCODE_U;
+                if (upgrades) sidebar_->showStarport(true);
+                else sidebar_->showUpgrades(true);
+                SDL_Event ev{};
+                ev.type = SDL_EVENT_KEY_DOWN;
+                ev.key.scancode = sc;
+                ev.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+                ev.key.down = true;
+                handleEvent(ev);
+                const bool opened = upgrades ? sidebar_->upgradesShown() : sidebar_->starportShown();
+                log("INPUT_CHECK page %s %s: enabled=%d opened=%d", originalControls() ? "Original" : "Modern",
+                    SDL_GetScancodeName(sc), int(enabled), int(opened));
+                if (enabled != opened) ++fails;
+            };
+            checkPage(SDL_SCANCODE_U, !world.upgradableBuildings(side).empty() || world.upgradeQueue(side).active);
+            checkPage(SDL_SCANCODE_O, world.starportOpen(side));
+        }
+        std::fflush(nullptr);
+        std::_Exit(fails ? 1 : 0);
+    }
     if (phase == 0) {
         if (++wait < 60) return;  // models / terrain ready
         if (is3d && !view3d()->ready()) return;

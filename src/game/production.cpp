@@ -1144,16 +1144,21 @@ bool World::orderPlaceBuilding(int side, int type, int tileX, int tileY) {
     return true;
 }
 
-bool World::orderSetPrimary(int side, int buildingIndex) {
-    const Building* b = building(side, buildingIndex);
-    if (!b || (b->flags & building_flags::kPrimary)) return false;
-    // MoreProductionBuildingsOfSameGroupExist 0x4432f0
-    const auto& t = buildingTemplate(*b);
-    if (sides_[side].buildingsExistPerGroup[t.buildingGroup] < 2) return false;
+bool World::canSetPrimary(const Building& b) const {
+    if (b.flags & building_flags::kPrimary) return false;
+    const auto& t = buildingTemplate(b);
+    const auto& counts = sides_[b.side].buildingsExistPerGroup;
+    if (t.buildingGroup >= counts.size() || counts[t.buildingGroup] < 2) return false;
     switch (t.specialBehavior) {
     case 2: case 7: case 8: case 9: case 0xb: case 0xc: case 0xd: case 0x11: case 0x12: case 0x13: break;
     default: return false;
     }
+    return true;
+}
+
+bool World::orderSetPrimary(int side, int buildingIndex) {
+    const Building* b = building(side, buildingIndex);
+    if (!b || !canSetPrimary(*b)) return false;
     orders_.push_back({Order::SetPrimary, side, buildingIndex, 0, 0});
     return true;
 }

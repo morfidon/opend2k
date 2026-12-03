@@ -681,7 +681,7 @@ void UiSkin::frame(const SDL_FRect& r) {
     }
 }
 
-void UiSkin::button(const SDL_FRect& r, Icon icon, State s, const std::string& text) {
+void UiSkin::button(const SDL_FRect& r, Icon icon, State s, const std::string& text, float rightInset) {
     const SDL_FRect rr{std::round(r.x), std::round(r.y), std::round(r.w), std::round(r.h)};
     const bool labelled = !text.empty();
     drawBaked(baked(3, int(rr.w), int(rr.h), int(s), int(icon) | (labelled ? 256 : 0)), rr);
@@ -700,7 +700,7 @@ void UiSkin::button(const SDL_FRect& r, Icon icon, State s, const std::string& t
     if (!labelled) return;
     float sc = ts_;
     const float x0 = icon == Icon::None ? rr.x + px(4) : rr.x + (rr.h - is) / 2 + k_ + is + px(3);
-    const float room = rr.x + rr.w - px(4) - x0;
+    const float room = rr.x + rr.w - px(4) - x0 - rightInset;
     while (sc > 0.7f && textW(text, sc, true) > room) sc -= 0.125f;
     const float tw = textW(text, sc, true);
     const float tx = icon == Icon::None ? rr.x + (rr.w - tw) / 2 : x0 + std::max(0.0f, (room - tw) / 2);

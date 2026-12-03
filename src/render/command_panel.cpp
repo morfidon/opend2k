@@ -19,7 +19,7 @@ struct Def { float x, y, w, h; Icon icon; KeyAction key = KeyAction::None; };
 constexpr Def kDefs[] = {
     {8, kRow1Y, 34, kRow1H, Icon::Repair, KeyAction::Repair},     {46, kRow1Y, 34, kRow1H, Icon::Sell, KeyAction::Sell},
     {84, kRow1Y, 34, kRow1H, Icon::Guard, KeyAction::Guard},     {122, kRow1Y, 34, kRow1H, Icon::Retreat, KeyAction::Retreat},
-    {8, kRow2Y, 72, kRow2H, Icon::Upgrade},    {84, kRow2Y, 72, kRow2H, Icon::Starport},
+    {8, kRow2Y, 72, kRow2H, Icon::Upgrade, KeyAction::Upgrades},    {84, kRow2Y, 72, kRow2H, Icon::Starport, KeyAction::Starport},
     {4, 3, 70, 17, Icon::Options},  // top-left of the window
 };
 }  // namespace
@@ -94,14 +94,14 @@ void CommandPanel::drawBlock(const game::World& w, int side, int cursorMode, boo
                          (b == kStarport && starportLit);
         const State s = !on ? State::Disabled : pressed_ == b ? State::Pressed : lit ? State::Lit : hot == b ? State::Hot : State::Normal;
         const SDL_FRect rc = buttonRect(b);
-        skin_.button(rc, kDefs[b].icon, s, *kLabels[b] ? tr(kLabels[b]) : "");
+        skin_.button(rc, kDefs[b].icon, s, *kLabels[b] ? tr(kLabels[b]) : "", *kLabels[b] ? skin_.px(6) : 0);
         if (kDefs[b].key != KeyAction::None) {
             const SDL_Scancode sc = platform::actionScancode(kDefs[b].key, keys);
             if (sc != SDL_SCANCODE_UNKNOWN) {
                 const char* key = SDL_GetScancodeName(sc);
                 const float scale = skin_.ts() * 0.88f;
                 skin_.label(key, rc.x + rc.w - skin_.px(2) - skin_.textW(key, scale, true),
-                            rc.y + rc.h - skin_.px(2) - skin_.textH(scale), UiSkin::kSand, scale, true);
+                            rc.y + rc.h - skin_.px(2) - skin_.textH(scale), on ? UiSkin::kSand : Colour{150, 142, 128, 255}, scale, true);
             }
         }
     }

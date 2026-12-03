@@ -1186,6 +1186,7 @@ public:
     // Placement cursor rule (Display__DrawPlacementMarkers 0x4285c0 / concrete 0x4288d0).
     // `tileOk` (optional, 16 entries, row-major 4x4) gets the per-tile marker state.
     bool canPlaceBuilding(int side, int type, int tileX, int tileY, std::array<bool, 16>* tileOk = nullptr) const;
+    bool canSetPrimary(const Building& b) const;
     bool orderSetPrimary(int side, int buildingIndex);     // 0x20
     bool orderPrimaryClick(int side, int tileX, int tileY);  // click on an already selected own building -> SetPrimary
     bool orderRepairBuilding(int side, int buildingIndex); // 0x22 toggles repairing
