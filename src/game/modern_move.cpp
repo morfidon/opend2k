@@ -329,11 +329,11 @@ bool World::modernPlan(Unit& u) {
     if (astarG_.size() != N) {
         astarG_.assign(N, 0);
         astarFrom_.assign(N, -1);
-        astarSeen_.assign(N, 0);
+        astarSeen_.assign(N, {});
         astarStamp_ = 0;
     }
     if (++astarStamp_ == 0) {
-        std::fill(astarSeen_.begin(), astarSeen_.end(), 0u);
+        std::fill(astarSeen_.begin(), astarSeen_.end(), RouteCell{});
         astarStamp_ = 1;
     }
     const int sx = u.blockFromX, sy = u.blockFromY;
@@ -344,21 +344,36 @@ bool World::modernPlan(Unit& u) {
     // report 2026-11-25): the first step may leave diagonally between two blocked cells, as the
     // original's MoveUnit / MoveUnitSimple do (CanUnitUseSquare checks only the cell entered).
     const bool startBlocked = !modernStaticPass(sx, sy, u);
-    auto heur = [&](int c) {
-        const int dx = std::abs(c % W - tx), dy = std::abs(c / W - ty);
+    auto heur = [&](int x, int y) {
+        const int dx = std::abs(x - tx), dy = std::abs(y - ty);
         return 10 * std::max(dx, dy) + 4 * std::min(dx, dy);
     };
-    // Min-heap on (f, h, cell): unique keys, so the order never depends on the heap's internals.
+    const int startH = heur(sx, sy);
+    // A* visits the smallest lower bound first. In avoid mode the caller would
+    // discard every route longer than this and retry through the blockers.
+    const int detourLimit = startH + 200;
+    int nearestPossibleH = 0;
+    if (start != goal && !modernStaticPass(tx, ty, u)) {
+        if (avoid) {
+            m.flags &= static_cast<std::uint8_t>(~ModernMotion::kAvoidUnits);
+            return modernPlan(u);
+        }
+        // Outside this square h is at least 30. Include the starting cell:
+        // a vehicle dropped onto a building can stand on impassable terrain.
+        nearestPossibleH = std::min(startH, 30);
+        for (int y = std::max(0, ty - 2); y <= std::min(H - 1, ty + 2); ++y)
+            for (int x = std::max(0, tx - 2); x <= std::min(W - 1, tx + 2); ++x)
+                if (modernStaticPass(x, y, u)) nearestPossibleH = std::min(nearestPossibleH, heur(x, y));
+    }
     std::priority_queue<std::uint64_t, std::vector<std::uint64_t>, std::greater<std::uint64_t>> open;
-    auto push = [&](int c, int g) {
-        const int h = heur(c);
+    auto push = [&](int c, int g, int h) {
         open.push((std::uint64_t(std::uint32_t(g + h)) << 40) | (std::uint64_t(std::uint32_t(h)) << 16) | std::uint64_t(c));
     };
-    astarSeen_[std::size_t(start)] = astarStamp_;
+    astarSeen_[std::size_t(start)].seen = astarStamp_;
     astarG_[std::size_t(start)] = 0;
     astarFrom_[std::size_t(start)] = -1;
-    push(start, 0);
-    int best = start, bestH = heur(start), bestG = 0, end = -1;
+    push(start, 0, startH);
+    int best = start, bestH = startH, bestG = 0, end = -1;
     static constexpr int kDx[8] = {0, 1, 0, -1, 1, 1, -1, -1};
     static constexpr int kDy[8] = {-1, 0, 1, 0, -1, 1, 1, -1};
     while (!open.empty()) {
@@ -367,44 +382,46 @@ bool World::modernPlan(Unit& u) {
         const int cc = static_cast<int>(key & 0xFFFF);
         const int f = static_cast<int>(key >> 40);
         const int g = astarG_[std::size_t(cc)];
-        if (g + heur(cc) != f) continue;  // a stale entry
-        const int h = heur(cc);
+        if (avoid && f > detourLimit) break;
+        const int h = static_cast<int>((key >> 16) & 0xFFFFFFu);
+        if (g + h != f) continue;  // a stale entry
         if (h < bestH || (h == bestH && g < bestG)) best = cc, bestH = h, bestG = g;
         if (cc == goal) {
             end = goal;
             break;
         }
+        // A blocked goal uses the reachable tile with least (h, g). Once h
+        // attains its lower bound, no remaining f = g + h can improve this pair.
+        if (nearestPossibleH && bestH == nearestPossibleH && f >= bestG + bestH) break;
         const int cx = cc % W, cy = cc / W;
-        // Open for the search: static passability; with kAvoidUnits the cells holding a unit near
-        // the start are closed (diagonal steps may not cut past them either).
-        auto open = [&](int x, int y) {
-            if (!inBounds(x, y) || !modernStaticPass(x, y, u)) return false;
-            return !(avoid && (x != sx || y != sy) && (x != tx || y != ty) && (cells_[std::size_t(y * W + x)].flags & kAnyUnit) &&
-                     chebyshev(x, y, sx, sy) <= 4);
-        };
         bool cardinal[4]{};  // the four cardinal tests also decide whether diagonals may cut corners
         for (int d = 0; d < 8; ++d) {
             const int nx = cx + kDx[d], ny = cy + kDy[d];
-            const bool pass = open(nx, ny);
-            if (d < 4) cardinal[d] = pass;
-            if (!pass) continue;
-            if (d >= 4 && !(startBlocked && cc == start) && (!cardinal[d - 4] || !cardinal[(d - 3) % 4])) continue;
+            if (!inBounds(nx, ny)) continue;
             const int n = ny * W + nx;
-            int cost = d >= 4 ? 14 : 10;
-            const std::uint32_t nf = cells_[std::size_t(n)].flags;
-            if ((nf & kAnyUnit) && n != goal) cost += modernUnitCellCost(nx, ny, u);
-            const int ng = g + cost;
-            if (astarSeen_[std::size_t(n)] == astarStamp_ && astarG_[std::size_t(n)] <= ng) continue;
-            astarSeen_[std::size_t(n)] = astarStamp_;
+            auto& cell = astarSeen_[std::size_t(n)];
+            // Neighbours share most of their adjacent cells. Occupancy is stable
+            // during one synchronous search; a retry or the next vehicle gets a new stamp.
+            if (cell.terrainStamp != astarStamp_) {
+                cell.terrainStamp = astarStamp_;
+                const bool occupied = (cells_[std::size_t(n)].flags & kAnyUnit) != 0;
+                if (!modernStaticPass(nx, ny, u) ||
+                    (avoid && occupied && n != start && n != goal && chebyshev(nx, ny, sx, sy) <= 4))
+                    cell.cost = -1;
+                else
+                    cell.cost = occupied && n != goal ? modernUnitCellCost(nx, ny, u) : 0;
+            }
+            if (d < 4) cardinal[d] = cell.cost >= 0;
+            if (cell.cost < 0) continue;
+            if (d >= 4 && !(startBlocked && cc == start) && (!cardinal[d - 4] || !cardinal[(d - 3) % 4])) continue;
+            const int ng = g + (d >= 4 ? 14 : 10) + cell.cost;
+            if (cell.seen == astarStamp_ && astarG_[std::size_t(n)] <= ng) continue;
+            cell.seen = astarStamp_;
             astarG_[std::size_t(n)] = ng;
             astarFrom_[std::size_t(n)] = cc;
-            push(n, ng);
+            push(n, ng, heur(nx, ny));
         }
     }
-    // A way round the units that is more than ~20 tiles longer than the straight distance is no
-    // detour worth taking (the original adopts a FindPath route round them while len < total + 10):
-    // plan through them instead (the blockers are then asked to make room).
-    if (avoid && end >= 0 && astarG_[std::size_t(end)] > heur(start) + 200) end = -1;
     if (end < 0) {
         if (avoid) {  // closed in by the units round it: plan through them (they move on)
             m.flags &= static_cast<std::uint8_t>(~ModernMotion::kAvoidUnits);

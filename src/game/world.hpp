@@ -1845,7 +1845,11 @@ private:
     std::vector<std::int32_t> vehicleAt_;    // per cell: (side << 16 | index) + 1 of the vehicle there, 0 = none
     std::uint32_t vehicleAtTick_ = 0xFFFFFFFFu;
     std::vector<std::int32_t> astarG_, astarFrom_;  // A* scratch (per cell)
-    std::vector<std::uint32_t> astarSeen_;
+    struct RouteCell {
+        std::uint32_t seen = 0, terrainStamp = 0;
+        int cost = 0;  // entry surcharge, or -1 if this vehicle cannot enter in this search
+    };
+    std::vector<RouteCell> astarSeen_;
     std::uint32_t astarStamp_ = 0;
     std::vector<FormationEntry> formationBatch_;  // move orders of this tick (consumed in the same tick)
     ExtMission ext_;
