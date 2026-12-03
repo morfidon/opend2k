@@ -756,16 +756,19 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
             if (tx >= 0 && ty >= 0 && tx < w.width() && ty < w.height()) {
                 const int ax = gx + 14, ay = gy + 14;
                 int s = -1, idx = -1;
-                const std::uint8_t sh = w.cell(tx, ty).shroud & 0xF;
+                const std::uint8_t sh = w.shroudOf(w.viewSide(), tx, ty) & 0xF;
                 if (sh == 1 && shroudShown) {
                     show(text("Unrevealed"), -1, ax, ay, bfW, yellow);
+                } else if (w.outsideSight(tx, ty)) {
+                    // Previously explored terrain must not identify objects through fog.
                 } else if (const game::Unit* u = w.unitAt(wx, wy - kOptionsBarH, s, idx)) {
                     const std::uint8_t d = w.diplomacy(side, s);
-                    if (d == 0) show(unitName(u->type), -1, ax, ay, bfW, yellow);
+                    const auto hp = "  " + std::to_string(u->health) + "/" + std::to_string(T.units[u->type].hitPoints);
+                    if (d == 0) show(unitName(u->type) + hp, -1, ax, ay, bfW, yellow);
                     else if (!(u->flags & game::unit_flags::kCloaked))
-                        show(text(d == 2 ? "NeutralUnit" : "EnemyUnit"), -1, ax, ay, bfW, yellow);
+                        show(text(d == 2 ? "NeutralUnit" : "EnemyUnit") + hp, -1, ax, ay, bfW, yellow);
                 } else if (const game::Building* b = w.buildingAt(tx, ty, s, idx)) {
-                    show(buildingName(b->type), -1, ax, ay, bfW, yellow);
+                    show(buildingName(b->type) + "  " + std::to_string(b->health) + "/" + std::to_string(T.buildings[b->type].hitPoints), -1, ax, ay, bfW, yellow);
                 } else if (assets_.tileAtr) {
                     const unsigned tile = w.cell(tx, ty).tile;
                     if (tile < unsigned(formats::kTileAtrEntries))
@@ -779,9 +782,10 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
         if (page_ == Page::Starport) {
             const int slot = std::min(col, 1) + row * 2;
             const auto list = w.starportUnits(side);
-            if (slot < int(list.size()) && list[std::size_t(slot)].type >= 0)
-                show(unitName(list[std::size_t(slot)].type), list[std::size_t(slot)].price, ax, ay, (slot & 1) ? rx : lx,
-                     yellow);
+            if (slot < int(list.size()) && list[std::size_t(slot)].type >= 0) {
+                const auto& item = list[std::size_t(slot)];
+                show(unitName(item.type) + "  x" + std::to_string(item.stock), item.price, ax, ay, (slot & 1) ? rx : lx, yellow);
+            }
         } else if (page_ == Page::Upgrade) {
             const int slot = std::min(std::min(col, 1) + row * 2, 7);
             auto list = w.upgradableBuildings(side);  // all pass CanSideUpgradeBuildingGroup

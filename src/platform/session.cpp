@@ -4729,7 +4729,7 @@ void Session::renderFrame(Ui& ui) {
                            mouseX_, mouseY_, float(outW_), float(outH_));
         } else if (sidebar_->contains(mouseX_, mouseY_)) {
             sidebar_->drawTooltip(mouseX_, mouseY_, world, playerSide_, float(outW_), float(outH_));
-        } else if (auto tip = command_->tooltipAt(mouseX_, mouseY_, world, playerSide_); !tip.empty()) {
+        } else if (auto tip = command_->tooltipAt(mouseX_, mouseY_, world, playerSide_, keyContext()); !tip.empty()) {
             skin_->tooltip(tip, mouseX_, mouseY_, float(outW_), float(outH_));
         } else if (!touchInput_ && !leftDown_ && !dragging_ && !middleDrag_ && !touchPlacing() && cursorMode_ == 0 &&
                    mouseX_ >= 0 && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
@@ -4748,19 +4748,26 @@ void Session::renderFrame(Ui& ui) {
                 };
                 const auto* u = world.unitAt(int(wx), int(wy), side, index);
                 if (u && (u->flags & game::unit_flags::kCloaked) && world.diplomacy(playerSide_, side) != 0) u = nullptr;
-                if (u && side == playerSide_ && u->selected && !(u->flags & game::unit_flags::kExcluded)) {
+                auto health = [&](int current, unsigned maximum) {
+                    if (maximum) lines.push_back({render::trf("HP %d / %u", current, maximum), render::UiSkin::kSand});
+                };
+                if (u && !(u->flags & game::unit_flags::kExcluded)) {
                     lines.push_back({sidebar_->unitName(world, u->type), render::UiSkin::kGold});
-                    const int behavior = world.unitTemplate(*u).specialBehavior;
-                    if (world.canDeploy(side, index)) {
-                        if (behavior == game::behaviour::kMcv) hint(KeyAction::Deploy, "Deploy construction yard");
-                        if (behavior == game::behaviour::kDevastator) hint(KeyAction::Deploy, "Self-destruct");
+                    health(u->health, world.unitTemplate(*u).hitPoints);
+                    if (side == playerSide_ && u->selected) {
+                        const int behavior = world.unitTemplate(*u).specialBehavior;
+                        if (world.canDeploy(side, index)) {
+                            if (behavior == game::behaviour::kMcv) hint(KeyAction::Deploy, "Deploy construction yard");
+                            if (behavior == game::behaviour::kDevastator) hint(KeyAction::Deploy, "Self-destruct");
+                        }
+                        hint(KeyAction::Stop, "Stop");
+                        hint(KeyAction::Scatter, "Scatter");
+                        if (ruleAttackMove()) hint(KeyAction::AttackMove, "Attack-move");
+                        waypointHint();
                     }
-                    hint(KeyAction::Stop, "Stop");
-                    hint(KeyAction::Scatter, "Scatter");
-                    if (ruleAttackMove()) hint(KeyAction::AttackMove, "Attack-move");
-                    waypointHint();
                 } else if (const auto* b = world.buildingAt(tx, ty, side, index)) {
                     lines.push_back({sidebar_->buildingName(world, b->type), render::UiSkin::kGold});
+                    health(b->health, world.buildingTemplate(*b).hitPoints);
                     if (side == playerSide_ && b->selected && world.canSetPrimary(*b))
                         hint(KeyAction::SetPrimary, "Make primary");
                 } else if (placingType_ < 0 && !u && (SDL_GetModState() & SDL_KMOD_SHIFT) && anyUnitSelected()) {

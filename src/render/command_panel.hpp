@@ -47,7 +47,7 @@ public:
     CommandAction mouseDown(float x, float y, int button, const game::World& w, int side);
     void mouseUp() { pressed_ = -1; }
     bool contains(float x, float y) const;
-    std::vector<UiSkin::TipLine> tooltipAt(float x, float y, const game::World& w, int side) const;
+    std::vector<UiSkin::TipLine> tooltipAt(float x, float y, const game::World& w, int side, platform::KeyContext keys) const;
 
 private:
     enum Btn { kRepair, kSell, kGuard, kRetreat, kUpgrade, kStarport, kOptions, kCount };

@@ -602,8 +602,12 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             else if (it.section == Section::Starport) lines = {{tr("Starport"), gold}, {tr("Order units at today's prices (CHOAM)"), hint}};
             else lines = {{tr("PALACE"), gold}, {tr("Special weapons, launched when charged"), hint}};
             break;
-        case Item::Purchase: lines = {{tr("Purchase"), gold}, {tr("Pay and send the frigate with the picks"), hint}}; break;
-        case Item::Cancel: lines = {{tr("Cancel"), gold}, {tr("Drop all picks"), hint}}; break;
+        case Item::Purchase:
+            lines = {{tr("Purchase"), gold}, {trf("Order: %d / 6 units   $%d", w.starportPickedTotal(side), w.starportOrderValue(side)), gold}};
+            lines.push_back({w.starportBusy(side) ? tr("FRIGATE ON ITS WAY") : w.starportPickedTotal(side) ?
+                             tr("Dispatch the frigate with the reserved units") : tr("Pick units for the delivery first"), hint});
+            break;
+        case Item::Cancel: lines = {{tr("Cancel"), gold}, {trf("Refund reserved units: $%d", w.starportOrderValue(side)), hint}}; break;
         case Item::Upgrade: {
             const game::QueueState uq = w.upgradeQueue(side);
             const std::string name = buildingName(w, it.type);
@@ -630,18 +634,25 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         case Item::Port:
             lines.push_back({unitName(w, it.type), gold});
             lines.push_back({"$" + std::to_string(it.cost) + "   " + trf("%d in stock", it.stock), gold});
-            lines.push_back({tr("Left: pick   Right: unpick"), hint});
+            lines.push_back({trf("Reserved: %d / 5   Cargo: %d / 6", it.ordered, w.starportPickedTotal(side)), hint});
+            if (w.starportBusy(side)) lines.push_back({tr("FRIGATE ON ITS WAY"), hint});
+            else {
+                if (it.available && it.ordered < 5) lines.push_back({tr("Left: pay and reserve one"), hint});
+                if (it.ordered) lines.push_back({tr("Right: remove one for a refund"), hint});
+            }
             break;
         case Item::Building: {
             const game::QueueState q = w.buildingQueue(side);
             lines.push_back({buildingName(w, it.type), gold});
             lines.push_back({"$" + std::to_string(it.cost), gold});
+            const int power = w.rules().templates->bin.buildings[it.type].powerConsumption;
+            if (power) lines.push_back({std::string(power < 0 ? tr("Output") : tr("Demand")) + "  " + std::to_string(std::abs(power)), hint});
             if (q.active && q.type == it.type) {
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});
                 else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), hint});
                 else lines.push_back({trf("Building %d%%   Right: hold", int(q.fraction * 100)), hint});
             } else {
-                lines.push_back({tr("Left: build"), hint});
+                lines.push_back({q.active ? tr("Construction yard is busy") : tr("Left: build"), hint});
             }
             break;
         }
@@ -653,7 +664,15 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 lines.push_back({ready ? tr("Ready - left click to launch") : tr("Charging (palace / airstrike)"), ready ? good : hint});
             } else {
                 lines.push_back({"$" + std::to_string(it.cost), gold});
-                if (extendedQueue) lines.push_back({tr("Left: +1  Shift: +10  Right: repeat"), hint});
+                const auto q = w.unitQueueFor(side, it.type);
+                if (q.active) lines.push_back({q.onHold ? tr("On hold") : trf("Production: %d%%", int(q.fraction * 100)), good});
+                if (extendedQueue) {
+                    const auto queue = w.autoQueueFor(side, it.type);
+                    lines.push_back({queue.infinite ? tr("Continuous production") : trf("Queued: %d", int(queue.count)), good});
+                    lines.push_back({tr("Left: +1   Shift + left: +10"), hint});
+                    lines.push_back({queue.infinite ? tr("Right: cancel repeat") : tr("Right: repeat"), hint});
+                    lines.push_back({tr("Ctrl / Cmd + right: remove one"), hint});
+                }
                 else lines.push_back({tr("Left: build   Right: hold / cancel"), hint});
             }
             break;

@@ -186,7 +186,7 @@ CommandAction CommandPanel::mouseDown(float x, float y, int button, const game::
     }
 }
 
-std::vector<UiSkin::TipLine> CommandPanel::tooltipAt(float x, float y, const game::World& w, int side) const {
+std::vector<UiSkin::TipLine> CommandPanel::tooltipAt(float x, float y, const game::World& w, int side, platform::KeyContext keys) const {
     const Colour hint{170, 155, 125, 255};
     const auto eco = w.economy(side);
     auto in = [&](const SDL_FRect& r) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; };
@@ -198,16 +198,22 @@ std::vector<UiSkin::TipLine> CommandPanel::tooltipAt(float x, float y, const gam
         return {{tr("Credits"), UiSkin::kGold},
                 {std::string(tr("Cash")) + " " + std::to_string(eco.cash) + "   " + tr("Spice") + " " + std::to_string(eco.spice) + " / " + std::to_string(eco.storage), hint},
                 {tr("Refineries and silos store the spice"), hint}};
-    if (timerShown_ && in(timerRect())) return {{tr("Mission timer"), UiSkin::kGold}};
-    const bool on = enabled(hit(x, y), w, side);
-    switch (hit(x, y)) {
-    case kRepair: return {{tr("Repair"), UiSkin::kGold}, {tr("Then click a building (or a damaged vehicle)"), hint}};
-    case kSell: return {{tr("Sell"), UiSkin::kGold}, {tr("Then click one of your buildings"), hint}};
-    case kGuard: return {{tr("Guard"), UiSkin::kGold}, {tr("Selected units hold and guard their area"), hint}};
-    case kRetreat: return {{tr("Retreat"), UiSkin::kGold}, {tr("Selected units fall back to the base"), hint}};
-    case kUpgrade: return {{tr("Upgrades"), UiSkin::kGold}, {on ? tr("Shows the building upgrades") : tr("Nothing can be upgraded now"), hint}};
-    case kStarport: return {{tr("Starport"), UiSkin::kGold}, {on ? tr("Order units at today's prices (CHOAM)") : tr("Needs a Starport"), hint}};
-    case kOptions: return {{tr("Options"), UiSkin::kGold}, {tr("Pause menu (Esc)"), hint}};
+    if (timerShown_ && in(timerRect())) return {{tr("Mission timer"), UiSkin::kGold}, {tr("Remaining mission time at the current game speed"), hint}};
+    const int button = hit(x, y);
+    if (button < 0) return {};
+    const bool on = enabled(button, w, side);
+    const auto title = [&](const char* name) {
+        const auto key = platform::shortcutLabel(kDefs[button].key, keys);
+        return key.empty() ? std::string(tr(name)) : std::string(tr(name)) + "  [" + key + "]";
+    };
+    switch (button) {
+    case kRepair: return {{title("Repair"), UiSkin::kGold}, {tr("Then click a building (or a damaged vehicle)"), hint}};
+    case kSell: return {{title("Sell"), UiSkin::kGold}, {tr("Then click one of your buildings"), hint}};
+    case kGuard: return {{title("Guard"), UiSkin::kGold}, {tr("Selected units hold and guard their area"), hint}};
+    case kRetreat: return {{title("Retreat"), UiSkin::kGold}, {tr("Selected units fall back to the base"), hint}};
+    case kUpgrade: return {{title("Upgrades"), UiSkin::kGold}, {on ? tr("Shows the building upgrades") : tr("Nothing can be upgraded now"), hint}};
+    case kStarport: return {{title("Starport"), UiSkin::kGold}, {on ? tr("Order units at today's prices (CHOAM)") : tr("Needs a Starport"), hint}};
+    case kOptions: return {{title("Options"), UiSkin::kGold}, {tr("Pause menu (Esc)"), hint}};
     default: return {};
     }
 }

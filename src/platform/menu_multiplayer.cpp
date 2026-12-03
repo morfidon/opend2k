@@ -1175,6 +1175,8 @@ MenuResult Menu::pageLobby() {
         ui_.text(ui_.ellipsize(sub, st_.r(0, 0, net_->online() ? 466 : 580, 0).w, rs), p.x, p.y, theme::kDim, rs);
         lobbyOnlineButton(st_.r(504, 40, 120, 15));  // internet host: Copy invite link
     }
+    std::string tipTitle, tipBody;
+    SDL_FRect tipAnchor{};
     // Players.
     const SDL_FRect pp = st_.r(20, 56, 400, 168);
     ui_.panel(pp);
@@ -1219,6 +1221,20 @@ MenuResult Menu::pageLobby() {
                     const NetConnect::Transfer xt = net_->transfer();
                     xs = xt.state;
                     pct = static_cast<int>(xt.progress * 100.0f);
+                }
+                const SDL_FRect badge = st_.r(96, y, 40, 16);
+                const SDL_FPoint pointer{ui_.mouseX(), ui_.mouseY()};
+                if (SDL_PointInRectFloat(&pointer, &badge)) {
+                    tipAnchor = badge;
+                    tipTitle = tr(label);
+                    if (xs == net::XferState::Running && p.files != net::FilesState::Same)
+                        tipBody = trf("Downloading files from the host: %d%%", std::clamp(pct, 0, 100));
+                    else switch (p.files) {
+                    case net::FilesState::Same: tipBody = tr("This player's files match the host's for this map or mission."); break;
+                    case net::FilesState::Different: tipBody = tr("The files differ from the host's. The match may go out of sync."); break;
+                    case net::FilesState::Missing: tipBody = tr("This player is missing files required by the selected map or mission."); break;
+                    case net::FilesState::Unknown: tipBody = tr("Waiting for this player's file check."); break;
+                    }
                 }
                 if (p.files != net::FilesState::Same && xs == net::XferState::Running) {
                     const SDL_FRect bar = st_.r(96, y + 3, 40, 11);
@@ -1456,14 +1472,18 @@ MenuResult Menu::pageLobby() {
         float y = (ui_.beginScroll(view, lobbyRulesScroll_, contentH * st_.s, 4 * st_.s) - st_.y) / st_.s;
         const float y0 = y;
         net::LobbySettings edit = set;
-        std::string tipTitle, tipBody;
-        SDL_FRect tipAnchor{};
         bool changed = false, resetReady = true;
         const bool editable = host && !set.loading();  // (a saved game keeps its own rules)
         bool gameChanged = false;                      // the host picked another game: this frame's copy is stale
-        auto row = [&](const char* label, int& idx, const std::vector<std::string>& opts) {
+        auto row = [&](const char* label, int& idx, const std::vector<std::string>& opts, const char* help) {
             const SDL_FRect r = st_.r(434, y, 176, 17);
             y += 18;
+            const SDL_FPoint pointer{ui_.mouseX(), ui_.mouseY()};
+            if (SDL_PointInRectFloat(&pointer, &view) && SDL_PointInRectFloat(&pointer, &r)) {
+                tipAnchor = r;
+                tipTitle = tr(label);
+                tipBody = tr(help);
+            }
             if (editable) {
                 if (ui_.choice(r, tr(label), idx, opts)) changed = true;
                 return;
@@ -1472,9 +1492,9 @@ MenuResult Menu::pageLobby() {
             const std::string v = idx >= 0 && idx < static_cast<int>(opts.size()) ? opts[static_cast<std::size_t>(idx)] : "?";
             ui_.text(ui_.ellipsize(v, r.w * 0.42f, rs), r.x + r.w - 4 * s, r.y + (r.h - ui_.textHeight(rs)) / 2, theme::kText, rs, Align::Right);
         };
-        auto flag = [&](const char* label, std::uint32_t bit, const char* off, const char* on) {
+        auto flag = [&](const char* label, std::uint32_t bit, const char* off, const char* on, const char* help) {
             int v = (edit.rules & bit) ? 1 : 0;
-            row(label, v, {tr(off), tr(on)});
+            row(label, v, {tr(off), tr(on)}, help);
             edit.rules = v ? (edit.rules | bit) : (edit.rules & ~bit);
         };
         // The game: new, or a saved multiplayer game to resume (the host picks; everybody needs the same save).
@@ -1562,18 +1582,18 @@ MenuResult Menu::pageLobby() {
                 }
             }
             int diff = std::clamp(edit.difficulty, 0, 2);
-            row("Difficulty", diff, {tr("Easy"), tr("Normal"), tr("Hard")});
+            row("Difficulty", diff, {tr("Easy"), tr("Normal"), tr("Hard")}, "Sets the difficulty of this campaign mission.");
             edit.difficulty = diff;
             {
                 int brief = edit.briefing ? 1 : 0;
-                row("Briefing before the mission", brief, {tr("Off"), tr("On")});
+                row("Briefing before the mission", brief, {tr("Off"), tr("On")}, "Show the mission objectives before play begins.");
                 edit.briefing = brief == 1;
                 int cut = static_cast<int>(edit.cutscenes);
-                row("Cutscenes", cut, {tr("Off"), tr("Each player"), tr("Together")});
+                row("Cutscenes", cut, {tr("Off"), tr("Each player"), tr("Together")}, "Choose whether players watch the cutscenes separately or together.");
                 edit.cutscenes = static_cast<game::CoopCutscenes>(std::clamp(cut, 0, 2));
                 if (edit.ownBase()) {  // host rule: the partner plays the mission's house or any of the three
                     int ph = edit.partnerHouseFree ? 1 : 0;
-                    row("Partner house", ph, {tr("Mission"), tr("Free choice")});
+                    row("Partner house", ph, {tr("Mission"), tr("Free choice")}, "Use the house from the mission or let the partner choose.");
                     edit.partnerHouseFree = ph == 1;
                 }
             }
@@ -1634,68 +1654,68 @@ MenuResult Menu::pageLobby() {
             std::vector<std::string> credits;
             for (int c : kMpCredits) credits.push_back(std::to_string(c));
             int ci = indexOf(kMpCredits, static_cast<int>(edit.credits), 2);
-            row("Starting credits", ci, credits);
+            row("Starting credits", ci, credits, "Credits each side can spend at the start.");
             edit.credits = static_cast<std::uint32_t>(kMpCredits[static_cast<std::size_t>(ci)]);
             int tech = std::clamp(edit.techLevel, 1, 7) - 1;
-            row("Tech level", tech, {"1", "2", "3", "4", "5", "6", "7"});
+            row("Tech level", tech, {"1", "2", "3", "4", "5", "6", "7"}, "Higher levels allow more advanced units and buildings.");
             edit.techLevel = tech + 1;
             int units = indexOf(kMpUnits, edit.unitCount, 3);
-            row("Starting units", units, {tr("MCV only"), trf("MCV + %d", 3), trf("MCV + %d", 5), trf("MCV + %d", 10)});
+            row("Starting units", units, {tr("MCV only"), trf("MCV + %d", 3), trf("MCV + %d", 5), trf("MCV + %d", 10)}, "Choose how many units accompany each starting MCV.");
             edit.unitCount = kMpUnits[static_cast<std::size_t>(units)];
             int worms = std::clamp(edit.worms, 0, 3);
-            row("Worms", worms, {tr("Off"), tr("Low"), tr("Medium"), tr("High")});
+            row("Worms", worms, {tr("Off"), tr("Low"), tr("Medium"), tr("High")}, "Controls sandworm activity on the map.");
             edit.worms = worms;
             int crates = edit.crates ? 1 : 0;
-            row("Crates", crates, {tr("Off"), tr("On")});
+            row("Crates", crates, {tr("Off"), tr("On")}, "Allow collectible crates to appear on the map.");
             edit.crates = crates == 1;
             int diff = std::clamp(edit.difficulty, 0, 2);
-            row("AI difficulty", diff, {tr("Easy"), tr("Normal"), tr("Hard")});
+            row("AI difficulty", diff, {tr("Easy"), tr("Normal"), tr("Hard")}, "Sets the difficulty of computer-controlled opponents.");
             edit.difficulty = diff;
         }
         int speed = indexOf(kMpSpeeds, edit.gameSpeed, 3);
-        row("Game speed", speed, {tr("Slow"), tr("Normal"), tr("Fast"), tr("Fastest")});
+        row("Game speed", speed, {tr("Slow"), tr("Normal"), tr("Fast"), tr("Fastest")}, "Controls how fast the simulation runs for everyone.");
         edit.gameSpeed = kMpSpeeds[static_cast<std::size_t>(speed)];
-        flag("Unit movement", game::mp_rules::kModernMovement, "Original", "Modern");
-        flag("Rally points", game::mp_rules::kRallyPoints, "Off", "On");
-        flag("Dynamic fog of war", game::mp_rules::kDynamicFog, "Off", "On");
-        flag("Extended queue", game::mp_rules::kExtendedQueue, "Off", "On");
-        flag("Attack-move", game::mp_rules::kAttackMove, "Off", "On");
-        flag("Unit limit", game::mp_rules::kUnlimitedUnits, "Original", "Unlimited");
+        flag("Unit movement", game::mp_rules::kModernMovement, "Original", "Modern", "Choose original or modern pathfinding for ground units.");
+        flag("Rally points", game::mp_rules::kRallyPoints, "Off", "On", "Let factories send new units to a chosen destination.");
+        flag("Dynamic fog of war", game::mp_rules::kDynamicFog, "Off", "On", "When your troops leave, explored terrain stays on the map but enemy movements go out of sight.");
+        flag("Extended queue", game::mp_rules::kExtendedQueue, "Off", "On", "Queue several units or repeat production continuously.");
+        flag("Attack-move", game::mp_rules::kAttackMove, "Off", "On", "Let units engage enemies on the way to their destination.");
+        flag("Unit limit", game::mp_rules::kUnlimitedUnits, "Original", "Unlimited", "Keep or remove the original unit cap.");
         // Pausing: without the tactical pause the shared pause (anyone, the game stops, no orders); with it the host
         // sets who may pause, how long a pause may last and whether orders may be given while paused.
-        flag("Tactical pause", game::mp_rules::kTacticalPause, "Off", "On");
+        flag("Tactical pause", game::mp_rules::kTacticalPause, "Off", "On", "Enable shared rules for pausing and giving orders during a pause.");
         int pauses = indexOf(kMpPauses, edit.pauses, 2);
-        row("Pauses per player", pauses, {"0", "1", "3", "5", tr("Unlimited")});
+        row("Pauses per player", pauses, {"0", "1", "3", "5", tr("Unlimited")}, "Number of pauses each player may use during the match.");
         edit.pauses = kMpPauses[static_cast<std::size_t>(pauses)];
         if (edit.rules & game::mp_rules::kTacticalPause) {
             int who = edit.pauseWho == game::PauseWho::Consent ? 1 : 0;
-            row("Who may pause", who, {tr("Anyone"), tr("With consent")});
+            row("Who may pause", who, {tr("Anyone"), tr("With consent")}, "Allow one player to pause immediately or require consent.");
             edit.pauseWho = who ? game::PauseWho::Consent : game::PauseWho::Anyone;
             int longest = indexOf(kMpPauseMax, edit.pauseMaxSec, 0);
-            row("Longest pause", longest, {tr("No limit"), trf("%d s", 30), trf("%d s", 60)});
+            row("Longest pause", longest, {tr("No limit"), trf("%d s", 30), trf("%d s", 60)}, "Resume automatically after the selected time.");
             edit.pauseMaxSec = kMpPauseMax[static_cast<std::size_t>(longest)];
             int orders = edit.pauseOrders ? 1 : 0;
-            row("Orders while paused", orders, {tr("Not allowed"), tr("Allowed")});
+            row("Orders while paused", orders, {tr("Not allowed"), tr("Allowed")}, "Allow players to issue orders that take effect when play resumes.");
             edit.pauseOrders = orders == 1;
         }
         {  // render only: every player sees the same time of day (the Cycle from a chosen start), else their own setting
             int sync = edit.dayNight != game::kDayNightOff ? 1 : 0;
-            row("Sync day/night", sync, {tr("Off"), tr("On")});
+            row("Sync day/night", sync, {tr("Off"), tr("On")}, "Show the same day and night cycle to every player.");
             if (sync == 0) {
                 edit.dayNight = game::kDayNightOff;
             } else {
                 int start = std::clamp(int(edit.dayNight), int(game::kDayNightDay), int(game::kDayNightDawn)) - 1;
-                row("Start time", start, {tr("Day"), tr("Dusk"), tr("Night"), tr("Dawn")});
+                row("Start time", start, {tr("Day"), tr("Dusk"), tr("Night"), tr("Dawn")}, "Choose the starting phase of the shared day and night cycle.");
                 edit.dayNight = static_cast<std::uint8_t>(start + 1);
             }
         }
         int leaver = edit.leaverAi ? 0 : 1;
-        row("A leaver's side", leaver, {tr("Computer"), tr("Stays idle")});
+        row("A leaver's side", leaver, {tr("Computer"), tr("Stays idle")}, "Choose who takes control when a player leaves.");
         edit.leaverAi = leaver == 0;
         {  // the in-lobby file transfer: joiners missing the community files get them without a click
             int autoSend = edit.autoSendFiles ? 1 : 0;
             const bool before = changed;
-            row("Send missing files automatically", autoSend, {tr("Off"), tr("On")});
+            row("Send missing files automatically", autoSend, {tr("Off"), tr("On")}, "Send available community map files to players who need them.");
             if (changed && !before) resetReady = false;  // (not a game rule)
             edit.autoSendFiles = autoSend == 1;
         }
