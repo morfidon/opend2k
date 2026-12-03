@@ -112,17 +112,52 @@ void SoftShroud::sync(const game::World& w) {
     const std::uint32_t* px = field_.pixels().data();
     if (w.dynamicFog()) {
         if (!refreshFog && field_.dirty().empty()) return;
+        const bool full = fresh || fogViewer_ < 0;
         fogViewer_ = w.viewSide();
-        fogPixels_ = field_.pixels();
-        for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) {
-            if (!w.outsideSight(x, y)) continue;
-            for (int j = 0; j < kTexelsPerCell; ++j) {
-                auto* row = fogPixels_.data() + (y * kTexelsPerCell + j) * tw + x * kTexelsPerCell;
-                for (int i = 0; i < kTexelsPerCell; ++i) row[i] = std::max(row[i], 0x80000000u);
+        fogPixels_.resize(field_.pixels().size());
+        fogSight_.resize(bytes_.size());
+        fogSpans_.assign(ch, full ? std::pair{0, cw} : std::pair{cw, 0});
+        for (const auto& d : field_.dirty()) {
+            for (int y = d.y0 / kTexelsPerCell; y * kTexelsPerCell < d.y1; ++y) {
+                auto& [left, right] = fogSpans_[y];
+                left = std::min(left, d.x0 / kTexelsPerCell);
+                right = std::max(right, (d.x1 + kTexelsPerCell - 1) / kTexelsPerCell);
             }
         }
-        SDL_UpdateTexture(tex_, nullptr, fogPixels_.data(), tw * 4);
-    } else if (fresh) {  // a new texture: everything
+        for (int y = 0; y < ch; ++y) {
+            auto& [left, right] = fogSpans_[y];
+            auto* sight = fogSight_.data() + y * cw;
+            if (refreshFog || full) {
+                for (int x = 0; x < cw; ++x) {
+                    const bool outside = w.outsideSight(x, y);
+                    if (sight[x] != outside) {
+                        sight[x] = outside;
+                        left = std::min(left, x);
+                        right = std::max(right, x + 1);
+                    }
+                }
+            }
+            for (int j = 0; j < kTexelsPerCell; ++j) {
+                const auto row = std::size_t(y * kTexelsPerCell + j) * tw;
+                for (int x = left; x < right; ++x) {
+                    const auto floor = sight[x] ? 0x80000000u : 0u;
+                    const auto offset = row + x * kTexelsPerCell;
+                    for (int i = 0; i < kTexelsPerCell; ++i)
+                        fogPixels_[offset + i] = std::max(px[offset + i], floor);
+                }
+            }
+        }
+        for (int y = 0; y < ch;) {
+            const int first = y++;
+            while (y < ch && fogSpans_[y] == fogSpans_[first]) ++y;
+            const auto [left, right] = fogSpans_[first];
+            if (left >= right) continue;
+            const SDL_Rect rect{left * kTexelsPerCell, first * kTexelsPerCell,
+                                (right - left) * kTexelsPerCell, (y - first) * kTexelsPerCell};
+            SDL_UpdateTexture(tex_, &rect, fogPixels_.data() + rect.y * tw + rect.x, tw * 4);
+        }
+    } else if (fresh || fogViewer_ >= 0) {  // a new texture or a switch back to ordinary shroud
+        fogViewer_ = -1;
         SDL_UpdateTexture(tex_, nullptr, px, tw * 4);
     } else {
         for (const ShroudField::Rect& d : field_.dirty()) {

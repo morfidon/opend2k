@@ -119,6 +119,8 @@ private:
     bool fade_ = false;
     float pendingDt_ = 0;
     std::vector<std::uint32_t> fogPixels_;
+    std::vector<std::uint8_t> fogSight_;
+    std::vector<std::pair<int, int>> fogSpans_;  // dirty cell interval per row
     int fogViewer_ = -1;
     std::uint32_t lastTicks_ = 0;
 };
