@@ -591,8 +591,8 @@ void Session::drawNetBoard(Ui& ui) {
     std::vector<int> rows;
     for (int p = 0; p < static_cast<int>(st.players.size()); ++p) rows.push_back(p);
     const float w = std::min(float(outW_) - 32 * s, 560 * s);
-    const float h = pad * 2 + lineH * (rows.size() + 2) + 4 * s;
-    const SDL_FRect box{std::round((outW_ - w) / 2), std::round(outH_ * 0.40f), w, h};  // (below the banner)
+    const float h = pad * 2 + lineH * (rows.size() + 5) + 4 * s;
+    const SDL_FRect box{std::round((outW_ - w) / 2), std::max(0.f, std::min(std::round(outH_ * 0.40f), outH_ - h)), w, h};
     ui.panel(box);
     ui.outline(box, theme::kAccent, 1);
     float y = box.y + pad;
@@ -604,6 +604,16 @@ void Session::drawNetBoard(Ui& ui) {
                              (std::abs(ns.paceFactor(now) - 1.0) > 0.005 ? "  " + trf("pace %d%%", int(std::lround(ns.paceFactor(now) * 100))) : std::string());
     ui.text(ui.ellipsize(info, w * 0.6f, s), box.x + w - pad, y + 2 * s, theme::kDim, s, Align::Right);
     y += lineH + 4 * s;
+    const auto [from, to] = ns.lastDelayRiseLink();
+    const double waitSec = (netWaitTotalNs_ + (netWaitSinceNs_ ? SDL_GetTicksNS() - netWaitSinceNs_ : 0)) / 1e9;
+    const std::string cause = std::string(tr("Last delay increase")) + ": " +
+                              (from >= 0 ? ns.playerName(from) + " / " + ns.playerName(to) : "-");
+    ui.text(ui.ellipsize(cause, w - pad * 2, s), box.x + pad, y, theme::kDim, s);
+    y += lineH;
+    ui.text(trf("Time waiting for orders: %.2f s", waitSec), box.x + pad, y, theme::kDim, s);
+    y += lineH;
+    ui.text(trf("Sync hash: %.2f ms   Snapshot: %.2f ms", ns.lastHashMs(), ns.lastSnapshotMs()), box.x + pad, y, theme::kDim, s);
+    y += lineH;
     const float cName = box.x + pad, cSide = box.x + w * 0.38f, cState = box.x + w * 0.52f, cPing = box.x + w * 0.74f, cPause = box.x + w - pad;
     ui.text(tr("Player"), cName, y, theme::kDim, s);
     ui.text(tr("Side"), cSide, y, theme::kDim, s);

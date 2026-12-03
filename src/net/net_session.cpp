@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -26,6 +27,11 @@ constexpr std::uint64_t kResendMs = 40;     // resend / keep-alive without new d
 constexpr std::uint64_t kLeaveLingerMs = 2000;
 constexpr std::size_t kSnapshots = 3;
 constexpr double kDelayMarginMs = 25;      // the adaptive delay: a frame of slack on each side
+double linkBudget(double rtt, double jitter) { return rtt * 0.5 + 2 * jitter; }
+using PerfClock = std::chrono::steady_clock;
+double elapsedMs(PerfClock::time_point begin) {
+    return std::chrono::duration<double, std::milli>(PerfClock::now() - begin).count();
+}
 }  // namespace
 
 NetSession::NetSession(Transport& t, NetConfig cfg, std::uint64_t nowMs)
@@ -165,7 +171,8 @@ void NetSession::handleTick(LinkState& l, std::span<const std::uint8_t> d, std::
     const std::uint32_t stamp = r.u32(), echo = r.u32();
     const std::uint32_t hold = r.u16();
     const std::uint32_t theirTick = r.u32();
-    const int reportRtt = r.u16(), reportJitter = r.u16();
+    const int reportRtt = r.u16(), reportJitter = r.u16(), reportPeer = r.u8();
+    if (reportRtt != 0xffff && (reportPeer >= n || reportPeer == from)) throw SaveError("net: bad link report");
     std::vector<std::uint32_t> theirHave(static_cast<std::size_t>(n)), theirLeft(static_cast<std::size_t>(n)),
         theirChat(static_cast<std::size_t>(n));
     for (auto& v : theirHave) v = r.u32();
@@ -209,6 +216,11 @@ void NetSession::handleTick(LinkState& l, std::span<const std::uint8_t> d, std::
             NetControl c;
             c.kind = r.u8();
             c.arg = r.u8();
+            if (c.kind == NetControl::SetDelay) {
+                c.from = r.u8();
+                c.to = r.u8();
+                if (c.from >= n || c.to >= n || c.from == c.to) throw SaveError("net: bad delay link");
+            }
             const bool sideArg = c.kind == NetControl::Surrender || c.kind == NetControl::AiTakeover;
             if (c.kind < NetControl::Pause || c.kind > NetControl::MovieDone || (sideArg && c.arg >= game::kMaxSides) ||
                 (c.kind == NetControl::SetDelay && (c.arg < 1 || c.arg > 60)))
@@ -251,6 +263,7 @@ void NetSession::handleTick(LinkState& l, std::span<const std::uint8_t> d, std::
     l.theirTickAt = now;
     l.reportRtt = reportRtt == 0xFFFF ? -1 : reportRtt;
     l.reportJitter = reportJitter;
+    l.reportPeer = reportPeer;
     for (int p = 0; p < n; ++p) {
         auto sp = static_cast<std::size_t>(p);
         l.ack[sp] = std::max(l.ack[sp], theirHave[sp]);
@@ -462,6 +475,7 @@ void NetSession::step(game::World& w) {
         switch (c.kind) {
         case NetControl::SetDelay:
             if (c.arg != delay_) {
+                if (c.arg > delay_) lastDelayRiseLink_ = {c.from, c.to};
                 delay_ = c.arg;
                 stamper_.setInputDelay(delay_);
                 events_.push_back({NetEvent::Kind::DelayChanged, p, {}, -1, static_cast<int>(delay_), static_cast<int>(T)});
@@ -530,14 +544,20 @@ void NetSession::step(game::World& w) {
     // Sync hash.
     const std::uint32_t every = std::max<std::uint32_t>(1, cfg_.start.syncEvery);
     if (executedTick_ % every == 0) {
-        const std::uint64_t h = game::worldSyncHash(w);
+        const auto begin = PerfClock::now();
+        const std::uint64_t h = game::worldSyncHash(w, hashScratch_);
+        lastHashMs_ = elapsedMs(begin);
         localHashes_[executedTick_] = h;
         hashLog_.emplace_back(executedTick_, h);
         lastSyncTick_ = executedTick_;
         while (localHashes_.size() > 16) localHashes_.erase(localHashes_.begin());
         // The snapshot (only for the desync report) is as expensive as the hash itself: every 4th check, so the frame
         // that runs a sync tick does not hitch twice as hard.
-        if ((executedTick_ / every) % 4 == 0) snapshots_.emplace_back(executedTick_, game::saveWorldState(w));
+        if ((executedTick_ / every) % 4 == 0) {
+            const auto snapshotBegin = PerfClock::now();
+            snapshots_.emplace_back(executedTick_, game::saveWorldState(w));
+            lastSnapshotMs_ = elapsedMs(snapshotBegin);
+        }
         while (snapshots_.size() > kSnapshots) snapshots_.pop_front();
         for (LinkState& l : links_) {
             if (auto it = l.hashes.find(executedTick_); it != l.hashes.end()) {
@@ -581,13 +601,18 @@ std::vector<std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint6
     w.u32(executedTick_);
     {
         double rtt = -1, jit = 0;
+        int peer = 0xff;
         for (const LinkState& x : links_)
             if (leftAt_[static_cast<std::size_t>(x.link.player)] == kNever && x.srtt >= 0) {
-                rtt = std::max(rtt, x.srtt);
-                jit = std::max(jit, x.rttVar);
+                if (rtt < 0 || linkBudget(x.srtt, x.rttVar) > linkBudget(rtt, jit)) {
+                    rtt = x.srtt;
+                    jit = x.rttVar;
+                    peer = x.link.player;
+                }
             }
         w.u16(static_cast<std::uint16_t>(rtt < 0 ? 0xFFFF : std::min(rtt, 60000.0)));
         w.u16(static_cast<std::uint16_t>(std::min(jit, 60000.0)));
+        w.u8(static_cast<std::uint8_t>(peer));
     }
     for (std::uint32_t v : have_) w.u32(v);
     for (std::uint32_t v : leftAt_) w.u32(v);
@@ -627,7 +652,12 @@ std::vector<std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint6
             w.u8(static_cast<std::uint8_t>(std::min<std::size_t>(it->second.controls.size(), 255)));
             for (std::size_t c = 0; c < it->second.controls.size() && c < 255; ++c) {
                 w.u8(it->second.controls[c].kind);
-                w.u8(it->second.controls[c].arg);
+                const auto& control = it->second.controls[c];
+                w.u8(control.arg);
+                if (control.kind == NetControl::SetDelay) {
+                    w.u8(control.from);
+                    w.u8(control.to);
+                }
             }
             if (w.data().size() > kBudget && nb > 0) {  // over: leave it for the next datagram
                 w.data().resize(before);
@@ -711,24 +741,27 @@ void NetSession::evaluateDelay(std::uint64_t now) {
     // Warm-up: the first seconds of a game (loading, the first slow frames) say little about the network.
     const std::uint32_t tps = std::max<std::uint32_t>(1, cfg_.ticksPerSecond);
     if (executedTick_ < cfg_.start.startTick + 3 * tps) return;
-    // The worst round trip and jitter anyone sees (ours and what the others report).
-    double rtt = -1, jit = 0;
+    double worstMs = -1;
+    int from = -1, to = -1;
+    auto consider = [&](int a, int b, double rtt, double jitter) {
+        const double ms = linkBudget(rtt, jitter);
+        if (rtt >= 0 && ms > worstMs) {
+            worstMs = ms;
+            from = a;
+            to = b;
+        }
+    };
     for (const LinkState& l : links_) {
         if (leftAt_[static_cast<std::size_t>(l.link.player)] != kNever) continue;
-        if (l.srtt >= 0) {
-            rtt = std::max(rtt, l.srtt);
-            jit = std::max(jit, l.rttVar);
-        }
-        if (l.reportRtt >= 0) {
-            rtt = std::max(rtt, double(l.reportRtt));
-            jit = std::max(jit, double(l.reportJitter));
-        }
+        consider(cfg_.localPlayer, l.link.player, l.srtt, l.rttVar);
+        if (l.reportRtt >= 0 && leftAt_[l.reportPeer] == kNever)
+            consider(l.link.player, l.reportPeer, l.reportRtt, l.reportJitter);
     }
-    if (rtt < 0) return;
+    if (worstMs < 0) return;
     // An order closed now runs inputDelay + 1 ticks later; its batch must reach every peer before then: half
     // the round trip, twice the jitter and a frame on each side.
     const double msPerTick = 1000.0 / tps;
-    const double needMs = rtt * 0.5 + 2 * jit + kDelayMarginMs;
+    const double needMs = worstMs + kDelayMarginMs;
     const auto need = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::ceil(needMs / msPerTick)) + 1, game::kMinInputDelay,
                                                 game::kMaxInputDelay);
     std::uint32_t want = delay_;
@@ -750,7 +783,8 @@ void NetSession::evaluateDelay(std::uint64_t now) {
         raiseSeen_ = false;
     }
     if (want == delay_) return;
-    pendingControls_.push_back({NetControl::SetDelay, static_cast<std::uint8_t>(want)});
+    pendingControls_.push_back({NetControl::SetDelay, static_cast<std::uint8_t>(want),
+                                static_cast<std::uint8_t>(from), static_cast<std::uint8_t>(to)});
     delayInFlight_ = true;
 }
 

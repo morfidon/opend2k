@@ -170,6 +170,7 @@ std::uint64_t worldStateHash(const World& w);
 // The multiplayer desync check (docs/multiplayer.md): worldStateHash without the per-peer
 // presentation state kept in the model (selection, flicker, unit response, message queue).
 std::uint64_t worldSyncHash(const World& w);
+std::uint64_t worldSyncHash(const World& w, SaveWriter& scratch);
 std::uint64_t fnv1a64(std::span<const std::uint8_t> data);
 
 // Whole save file.

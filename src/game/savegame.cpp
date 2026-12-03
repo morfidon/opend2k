@@ -421,10 +421,12 @@ template <class T> void OutAr::one(T& v) {
 
 template <class T, class F> void OutAr::slots(std::vector<T>& v, F makeDefault) {
     w.u32(static_cast<std::uint32_t>(v.size()));
+    SaveWriter a, b;
+    OutAr oa{a}, ob{b};
+    oa.sync = ob.sync = sync;
     for (std::size_t i = 0; i < v.size(); ++i) {
-        SaveWriter a, b;
-        OutAr oa{a}, ob{b};
-        oa.sync = ob.sync = sync;
+        a.data().clear();
+        b.data().clear();
         oa.one(v[i]);
         T d = makeDefault(static_cast<int>(i));
         ob.one(d);
@@ -702,6 +704,11 @@ World::Order readOrder(SaveReader& r) {
 
 std::uint64_t worldSyncHash(const World& w) {
     SaveWriter out;
+    return worldSyncHash(w, out);
+}
+
+std::uint64_t worldSyncHash(const World& w, SaveWriter& out) {
+    out.data().clear();
     SaveAccess::save(w, out, true);
     return fnv1a64(out.data());
 }

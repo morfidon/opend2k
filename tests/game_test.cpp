@@ -9690,6 +9690,7 @@ struct NetGroupResult {
     std::vector<int> checks;
     std::vector<bool> aiOn;  // the leaver's side has a computer player at the end
     std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>> delays;  // per peer: (tick, delay) changes
+    std::vector<std::pair<int, int>> lastRiseLinks;
     std::vector<std::uint32_t> savedAt;              // per peer: the tick the save was taken after
     std::vector<std::vector<std::uint8_t>> savedWorld;
     std::vector<MpStart> savedStart;
@@ -9864,6 +9865,7 @@ NetGroupResult runNetGroup(const std::function<std::unique_ptr<World>(const MpSt
         res.ticks.push_back(w[k]->gameTicks());
         res.hash.push_back(worldSyncHash(*w[k]));
         res.checks.push_back(ns[k]->syncChecks());
+        res.lastRiseLinks.push_back(ns[k]->lastDelayRiseLink());
         res.aiOn.push_back(plan.leaver >= 0 && w[k]->ai(res.start.sideOf(plan.leaver)).enabled());
         Replay rp = ns[k]->replay();
         rp.endHash = worldSyncHash(*w[k]);
@@ -10057,6 +10059,9 @@ void testNetMesh() {
         const NetGroupResult r = runNetGroup(make, s3, 3, 0, plan);
         CHECK(r.ok && r.start.adaptiveDelay && !r.delays[0].empty());
         CHECK(r.delays[0] == r.delays[1] && r.delays[0] == r.delays[2]);
+        const auto [from, to] = r.lastRiseLinks[0];
+        CHECK(from >= 0 && from < 3 && to >= 0 && to < 3 && from != to);
+        CHECK(r.lastRiseLinks[0] == r.lastRiseLinks[1] && r.lastRiseLinks[0] == r.lastRiseLinks[2]);
         std::string seq;
         for (const auto& [t, d] : r.delays[0]) seq += " " + std::to_string(d) + "@" + std::to_string(t);
         std::printf("net mesh: adaptive delay, 3 peers, 40..160 ms: %s, delay changes (delay@tick):%s - the same on all 3 peers: %s\n",
@@ -11951,6 +11956,37 @@ int main() {
         testEmperorE9();
         std::printf("%s\n", failures ? "FAILED" : "extended tests passed");
         return failures ? 1 : 0;
+    }
+    if (std::getenv("D2K_BENCH_MP")) {
+        Fixture f;
+        auto w = f.world(64, 48);
+        w->setModernMovement(true);
+        for (int y = 0; y < 48; ++y)
+            if (y != 23 && y != 24) w->cell(32, y).flags = 0;
+        std::vector<int> tanks;
+        for (int i = 0; i < 64; ++i) {
+            const int x = 4 + 2 * (i % 8), y = 12 + 2 * (i / 8);
+            tanks.push_back(w->addUnit(0, kTank, x, y, x, y));
+        }
+        auto measureTicks = [&]() {
+            const auto begin = std::chrono::steady_clock::now();
+            for (int i = 0; i < 600; ++i) w->tick();
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        };
+        const double idle = measureTicks();
+        for (int id : tanks) w->orderMove(0, id, 50, 24);
+        const double movement = measureTicks();
+        const auto begin = std::chrono::steady_clock::now();
+        std::uint64_t hash = 0;
+        SaveWriter scratch;
+        for (int i = 0; i < 50; ++i) hash = worldSyncHash(*w, scratch);
+        const double hashMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / 50;
+        const auto snap = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; ++i) (void)saveWorldState(*w);
+        const double snapshotMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - snap).count() / 20;
+        std::printf("idle600=%.2f move600=%.2f sync_ms=%.3f snapshot_ms=%.3f hash=%016llx\n",
+                    idle, movement, hashMs, snapshotMs, static_cast<unsigned long long>(hash));
+        return 0;
     }
     if (std::getenv("D2K_TEST_MODERN_ONLY")) {  // quick run of the Modern movement tests (not the soak)
         testModernDiagonal();

@@ -627,6 +627,7 @@ private:
     struct LogLine { std::string text; std::uint32_t until; };
     std::vector<LogLine> messageLog_;  // mission messages, shown ~400 ticks like the original
     double tickAccumulator_ = 0;  // model ticks owed (fraction = interpolation alpha)
+    Uint64 netWaitSinceNs_ = 0, netWaitTotalNs_ = 0;
     Uint64 last_ = 0;             // SDL_GetTicksNS of the previous update
     double fixedStep_ = 0;        // --record: fixed frame step (s), 0 = real time
     bool lightPrefetch_ = false;  // touch profiles: art prefetch only for the view (SpriteCache budget)

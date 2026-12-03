@@ -26,6 +26,7 @@
 #include "game/lockstep.hpp"
 #include "game/replay.hpp"
 #include "net/transport.hpp"
+#include "game/savegame.hpp"
 
 #include <cstdint>
 #include <deque>
@@ -80,6 +81,7 @@ struct NetControl {
     // Surrender / AiTakeover: the side; SetDelay: the delay; Pause / PauseRequest: the pause count the issuer saw
     // (low 8 bits; a pause that happened since voids it); PauseVote: 0x80 = yes | the requesting player.
     std::uint8_t arg = 0;
+    std::uint8_t from = 0, to = 0;  // limiting link when stamping SetDelay
 };
 
 struct DesyncReport {
@@ -146,6 +148,9 @@ public:
     int rttMs(int player) const;
     // Whether this peer makes the decisions nobody announced (the lowest player still in the game).
     bool authority() const;
+    std::pair<int, int> lastDelayRiseLink() const { return lastDelayRiseLink_; }
+    double lastHashMs() const { return lastHashMs_; }
+    double lastSnapshotMs() const { return lastSnapshotMs_; }
     // The start a save of this moment resumes from (startTick = the last executed tick, the delay now, every
     // player's used pauses, the players who left marked absent).
     game::MpStart resumeStart() const;
@@ -197,7 +202,7 @@ private:
         double srtt = -1, rttVar = 0;
         std::uint32_t theirTick = 0;
         std::uint64_t theirTickAt = 0;
-        int reportRtt = -1, reportJitter = 0;
+        int reportRtt = -1, reportJitter = 0, reportPeer = -1;
     };
     void handleTick(LinkState& l, std::span<const std::uint8_t> d, std::uint64_t now);
     void markLeft(int player, std::uint32_t tick, NetEvent::Kind why, const std::string& reason);
@@ -228,6 +233,9 @@ private:
     };
     std::vector<std::map<std::uint32_t, Batch>> batches_;  // per player, by tick
     std::vector<NetControl> pendingControls_;          // for the next batch this peer closes
+    game::SaveWriter hashScratch_;
+    std::pair<int, int> lastDelayRiseLink_{-1, -1};
+    double lastHashMs_ = 0, lastSnapshotMs_ = 0;
     std::uint32_t delay_ = 6;          // the input delay now
     std::uint32_t lastClosed_ = 0;     // this player's last closed batch
     bool delayInFlight_ = false;       // (authority) a SetDelay is on its way

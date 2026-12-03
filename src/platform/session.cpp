@@ -3858,6 +3858,10 @@ void Session::stepSimulation(double dt) {
     if (ns) {
         ns->poll(nowMs);
         ns->collect(world);
+        if (netWaitSinceNs_ && (ns->canTick(world) || ns->paused() || ns->saveDue() || ns->state() != net::NetSession::State::Running)) {
+            netWaitTotalNs_ += SDL_GetTicksNS() - netWaitSinceNs_;
+            netWaitSinceNs_ = 0;
+        }
     }
     // Fixed-timestep simulation at the GameSpeed tick rate (RecalcModelRate 0x45b610 spreads
     // that many ticks evenly over each second of frames).
@@ -3870,6 +3874,8 @@ void Session::stepSimulation(double dt) {
             break;
         }
         if (ns && !ns->canTick(world)) {
+            if (!netWaitSinceNs_ && ns->state() == net::NetSession::State::Running && !ns->paused() && !ns->saveDue())
+                netWaitSinceNs_ = SDL_GetTicksNS();
             tickAccumulator_ = std::min(tickAccumulator_, 1.5);  // waiting: at most a one-tick catch-up afterwards, no burst
             break;
         }

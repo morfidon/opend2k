@@ -381,10 +381,13 @@ bool World::modernPlan(Unit& u) {
             return !(avoid && (x != sx || y != sy) && (x != tx || y != ty) && (cells_[std::size_t(y * W + x)].flags & kAnyUnit) &&
                      chebyshev(x, y, sx, sy) <= 4);
         };
+        bool cardinal[4]{};  // the four cardinal tests also decide whether diagonals may cut corners
         for (int d = 0; d < 8; ++d) {
             const int nx = cx + kDx[d], ny = cy + kDy[d];
-            if (!open(nx, ny)) continue;
-            if (d >= 4 && !(startBlocked && cc == start) && (!open(cx + kDx[d], cy) || !open(cx, cy + kDy[d]))) continue;
+            const bool pass = open(nx, ny);
+            if (d < 4) cardinal[d] = pass;
+            if (!pass) continue;
+            if (d >= 4 && !(startBlocked && cc == start) && (!cardinal[d - 4] || !cardinal[(d - 3) % 4])) continue;
             const int n = ny * W + nx;
             int cost = d >= 4 ? 14 : 10;
             const std::uint32_t nf = cells_[std::size_t(n)].flags;
