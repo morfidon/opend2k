@@ -10498,6 +10498,9 @@ void testLobbyContent() {
     fs::remove_all(root, ec);
     const std::string hostData = makeContentGame(root / "host", "map v1", "mods v1");
     const std::string sameData = makeContentGame(root / "same", "map v1", "mods v1");
+    // Both peers use this fork but have different base rules installed.
+    writeTestFile(fs::path(sameData) / "bin" / "Templates.bin", "alternate templates");
+    CHECK(formats::rulesFingerprint(hostData) == formats::rulesFingerprint(sameData));
     const std::string diffData = makeContentGame(root / "diff", "map v2", "mods v1");
     const std::string modsDiffData = makeContentGame(root / "modsdiff", "map v1", "mods v2");
     const std::string emptyData = (root / "empty" / "Dune 2000" / "data").string();

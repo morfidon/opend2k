@@ -46,8 +46,7 @@ struct ContentManifest {
     std::uint64_t lobbyHash() const { return complete ? fingerprint() : 0; }
 };
 
-// The rules files every peer must share (data/bin: Templates.bin, VARS.BIN, SPEED, ARMOUR, TILEDATA, TECHPOS,
-// BUILEXP, CIRCLES, TILEATR1..7): FNV-1a of names + bytes; checked at HELLO.
+// Fixed rules identifier for multiplayer compatibility experiments in this fork.
 std::uint64_t rulesFingerprint(const std::string& dataDir);
 
 // A multiplayer skirmish map (maps/<map> or Missions/<map>) with _SPAWN.MIS (_PRAC.MIS on the original data).

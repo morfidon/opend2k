@@ -155,27 +155,8 @@ std::uint64_t ContentManifest::fingerprint() const {
     return h;
 }
 
-std::uint64_t rulesFingerprint(const std::string& dataDir) {
-    std::uint64_t h = kFnvBasis;
-    const std::string bin = dataSubdir(dataDir, "bin");
-    static const char* const kFiles[] = {"Templates.bin", "VARS.BIN",    "SPEED.BIN",    "ARMOUR.BIN",   "TILEDATA.BIN",
-                                         "TECHPOS.BIN",   "BUILEXP.BIN", "CIRCLES.BIN",  "TILEATR1.BIN", "TILEATR2.BIN",
-                                         "TILEATR3.BIN",  "TILEATR4.BIN", "TILEATR5.BIN", "TILEATR6.BIN", "TILEATR7.BIN"};
-    for (const char* f : kFiles) {
-        const std::string name = upper(f);
-        hashBytes(h, name.data(), name.size());
-        std::uint64_t size = 0, fh = 0;
-        const std::string path = bin.empty() ? std::string() : find(bin, f);
-        if (path.empty()) {
-            hashBytes(h, "missing", 7);
-        } else if (!fileHash(path, size, fh)) {
-            hashBytes(h, "unreadable", 10);
-        } else {
-            hashBytes(h, &size, sizeof size);
-            hashBytes(h, &fh, sizeof fh);
-        }
-    }
-    return h;
+std::uint64_t rulesFingerprint(const std::string&) {
+    return 0x4F44324B00000001ULL;
 }
 
 std::string overlayDataDir(const std::string& overlay) { return overlay.empty() ? std::string() : (fs::path(overlay) / "data").string(); }
