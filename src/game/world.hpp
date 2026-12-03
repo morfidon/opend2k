@@ -800,6 +800,11 @@ struct RallyPending {
     int x = 0, y = 0;
 };
 
+struct MoveRoute {
+    int side, unit;
+    std::vector<std::array<int, 2>> points;
+};
+
 // Attack-move (not original; attack_move.cpp): an armed ground unit on its way to (destX, destY)
 // that engages enemies it meets. phase 0 = moving to the destination, 1 = engaged (chasing /
 // firing) since it stood on (leashX, leashY). `type` guards against a reused slot.
@@ -955,7 +960,7 @@ public:
     void setDiplomacy(int observer, int other, std::uint8_t v) { diplomacy_[observer & 7][other & 7] = v; }
 
     // Player orders, queued and executed at the start of the next tick (ProcessOrder 0x457810).
-    void orderMove(int side, int unitIndex, int tileX, int tileY);  // order 0x13
+    void orderMove(int side, int unitIndex, int tileX, int tileY, bool append = false);  // order 0x13
     void orderStop(int side, int unitIndex);                        // ExecStopOrder 0x4576b0
     // ProcessOrder cases 0x14/0x15/0x16 for one unit (the Generate*Order filters are applied
     // by smartOrder; these check what ProcessOrder itself checks).
@@ -982,7 +987,7 @@ public:
     // Uses the selected units of `side` in list order (max 64) with the original per-order
     // filters; flickers the target and records the unit response (PlayUnitResponse 0x49f240) for
     // unit orders. None = nothing ordered (the original then selects the object, if any).
-    SmartOrder smartOrder(int side, int pixelX, int pixelY, bool forceAttack = false, bool forceMove = false);
+    SmartOrder smartOrder(int side, int pixelX, int pixelY, bool forceAttack = false, bool forceMove = false, bool appendMove = false);
     // GetSelectedBuildingWithBarrel 0x4a5860: the first selected own building with a barrel.
     const Building* selectedBarrelBuilding(int side) const;
     std::size_t pendingOrders() const { return orders_.size(); }  // queued for the next tick
@@ -1365,6 +1370,7 @@ public:
             BuildingAttackUnit,      // 0x1e GenerateBuildingAttackUnitOrder 0x459d20 (ProcessOrder case 0xb)
             BuildingAttackBuilding,  // 0x1f GenerateBuildingAttackBuildingOrder 0x459de0 (case 0xc)
             AttackMove,              // not original (attack_move.cpp); x/y = destination tile
+            AppendMove,          // x/y = next ground waypoint
         } kind;
         int side, unitIndex, x, y;
         int targetSide = 0, targetIndex = kNoIndex;
@@ -1638,6 +1644,9 @@ private:
     void rallyUnitLeft(int side, int unitIndex, const Building& factory);
     void updateRally();  // moves units that have left their factory to its rally point
     // attack_move.cpp
+    void moveTo(Unit& u, int x, int y);
+    void cancelMoveRoute(int side, int unit);
+    void updateMoveRoutes();
     void processAttackMoveOrder(const Order& o);
     void cancelAttackMove(int side, int unitIndex);
     void updateAttackMoves();  // before ModelUpdate: engage / resume / guard at the destination
@@ -1845,6 +1854,7 @@ private:
     CheatState cheats_;
     std::vector<RallyPoint> rallyPoints_;    // not original (rally.cpp)
     std::vector<RallyPending> rallyPending_;
+    std::vector<MoveRoute> moveRoutes_;
     std::vector<AttackMove> attackMoves_;    // not original (attack_move.cpp); saved from v9
     // Modern movement (not original; modern_move.cpp): the switch is saved (v10: the world
     // section's modern tail); the rest is scratch rebuilt every tick, not saved.

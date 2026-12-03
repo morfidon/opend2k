@@ -287,9 +287,9 @@ Building* World::building(int side, int index) {
 // ---------------------------------------------------------------------------------------
 // Orders
 
-void World::orderMove(int side, int unitIndex, int tileX, int tileY) {
+void World::orderMove(int side, int unitIndex, int tileX, int tileY, bool append) {
     if (!inBounds(tileX, tileY)) return;
-    orders_.push_back({Order::Move, side, unitIndex, tileX, tileY});
+    orders_.push_back({append ? Order::AppendMove : Order::Move, side, unitIndex, tileX, tileY});
 }
 
 void World::orderStop(int side, int unitIndex) { orders_.push_back({Order::Stop, side, unitIndex, 0, 0}); }
@@ -358,7 +358,7 @@ const Building* World::selectedBarrelBuilding(int side) const {
 }
 
 // The order part of the battlefield click handler 0x4433a0 (mode 0) for `side`; see world.hpp.
-SmartOrder World::smartOrder(int side, int px, int py, bool forceAttack, bool forceMove) {
+SmartOrder World::smartOrder(int side, int px, int py, bool forceAttack, bool forceMove, bool appendMove) {
     const int tx = px >> 5, ty = py >> 5;
     if (!inBounds(tx, ty) || side < 0 || side >= kMaxSides) return SmartOrder::None;
     Side& s = sides_[side];
@@ -404,7 +404,7 @@ SmartOrder World::smartOrder(int side, int px, int py, bool forceAttack, bool fo
 
     if (outsideSight(side, tx, ty)) {
         if (!anyUnits) return SmartOrder::None;
-        forSelected(alive, [&](int i) { orderMove(side, i, tx, ty); });
+        forSelected(alive, [&](int i) { orderMove(side, i, tx, ty, appendMove); });
         respond(1);
         return SmartOrder::Move;
     }
@@ -425,7 +425,7 @@ SmartOrder World::smartOrder(int side, int px, int py, bool forceAttack, bool fo
             // GenerateUnitMoveOrder to the cell instead of an attack.
             if (forceMove && unitTemplate(*target).isInfantry && us != side &&
                 anySelected([&](const Unit& u) { return unitTemplate(u).canCrushInfantry != 0; }) && (cf & kDriveOn)) {
-                forSelected(alive, [&](int i) { orderMove(side, i, tx, ty); });
+                forSelected(alive, [&](int i) { orderMove(side, i, tx, ty, appendMove); });
                 return SmartOrder::Move;
             }
             forSelected(armed, [&](int i) { orderAttackUnit(side, i, us, ui); });  // 0x4596f0
@@ -477,7 +477,7 @@ SmartOrder World::smartOrder(int side, int px, int py, bool forceAttack, bool fo
     }
     if (!forceAttack) {  // GenerateUnitMoveOrder 0x459450
         if (!anyUnits) return SmartOrder::None;
-        forSelected(alive, [&](int i) { orderMove(side, i, tx, ty); });
+        forSelected(alive, [&](int i) { orderMove(side, i, tx, ty, appendMove); });
         respond(1);
         return SmartOrder::Move;
     }
@@ -505,6 +505,43 @@ void World::processBuildingAttackOrder(const Order& o) {
     }
     b->enemySide = o.targetSide;
     b->enemyIndex = o.targetIndex;
+}
+
+void World::moveTo(Unit& u, int x, int y) {
+    if (!inBounds(x, y)) return;
+    // ProcessOrder case 0x13 (move): every listed unit gets the same target tile.
+    if (!unitCanTakeOrders(&u, true)) return;
+    const auto& t = unitTemplate(u);
+    if (t.specialBehavior == behaviour::kHarvester && (cell(x, y).flags & kSpiceMask)) {
+        if (unitAdjustState(u, UnitState::MovingToHarvest)) {
+            u.oldState = UnitState::None;
+            u.targetX = u.rememberX = x;
+            u.targetY = u.rememberY = y;
+        }
+    } else if (unitAdjustState(u, UnitState::Moving)) {
+        u.oldState = UnitState::None;
+        u.targetX = x;
+        u.targetY = y;
+        if (modernMovement_ && isModernVehicle(u)) formationBatch_.push_back({u.side, u.index, x, y});
+    }
+    // BlockFrom/BlockTo/pos_steps are untouched: a unit in mid-step finishes the step.
+}
+
+void World::cancelMoveRoute(int side, int unit) {
+    std::erase_if(moveRoutes_, [&](const MoveRoute& r) { return r.side == side && r.unit == unit; });
+}
+
+void World::updateMoveRoutes() {
+    std::erase_if(moveRoutes_, [&](MoveRoute& r) {
+        Unit* u = unit(r.side, r.unit);
+        if (!u || r.points.empty() || u->state == UnitState::Dead) return true;
+        if (u->state != UnitState::Idle && u->state != UnitState::Guarding && u->state != UnitState::Harvesting) return false;
+        if (isAttackMoving(r.side, r.unit)) return false;
+        const auto [x, y] = r.points.front();
+        r.points.erase(r.points.begin());
+        moveTo(*u, x, y);
+        return r.points.empty();
+    });
 }
 
 void World::processOrder(const Order& o) {
@@ -535,7 +572,23 @@ void World::processOrder(const Order& o) {
     case Order::BuildingAttackBuilding:  // case 0xc (order 0x1f)
         processBuildingAttackOrder(o);
         return;
-    case Order::AttackMove: processAttackMoveOrder(o); return;  // not original (attack_move.cpp)
+    case Order::AppendMove: {
+        Unit* u = unit(o.side, o.unitIndex);
+        if (!u || !unitCanTakeOrders(u, true) || !inBounds(o.x, o.y)) return;
+        auto it = std::find_if(moveRoutes_.begin(), moveRoutes_.end(), [&](const MoveRoute& r) {
+            return r.side == o.side && r.unit == o.unitIndex;
+        });
+        if (it == moveRoutes_.end()) {
+            moveRoutes_.push_back({o.side, o.unitIndex, {{o.x, o.y}}});
+        } else if (it->points.size() < 64) {
+            it->points.push_back({o.x, o.y});
+        }
+        return;
+    }
+    case Order::AttackMove:
+        cancelMoveRoute(o.side, o.unitIndex);
+        processAttackMoveOrder(o);
+        return;  // not original (attack_move.cpp)
     default: break;
     }
     if (o.kind >= Order::CheatSetCredits) {  // not original (cheats.cpp)
@@ -548,6 +601,7 @@ void World::processOrder(const Order& o) {
     }
     Unit* u = unit(o.side, o.unitIndex);
     if (!u) return;
+    if (!moveRoutes_.empty()) cancelMoveRoute(o.side, o.unitIndex);
     if (!attackMoves_.empty()) cancelAttackMove(o.side, o.unitIndex);  // a new order ends an attack-move
     if (o.kind == Order::DockRefinery) {  // case 4 (0x17): harvesters go to the given refinery
         if (unitCanTakeOrders(u, true) && unitTemplate(*u).specialBehavior == behaviour::kHarvester &&
@@ -662,22 +716,7 @@ void World::processOrder(const Order& o) {
         return;
     }
     if (o.kind == Order::Move) {
-        // ProcessOrder case 0x13 (move): every listed unit gets the same target tile.
-        if (!unitCanTakeOrders(u, true)) return;
-        const auto& t = unitTemplate(*u);
-        if (t.specialBehavior == behaviour::kHarvester && (cell(o.x, o.y).flags & kSpiceMask)) {
-            if (unitAdjustState(*u, UnitState::MovingToHarvest)) {
-                u->oldState = UnitState::None;
-                u->targetX = u->rememberX = o.x;
-                u->targetY = u->rememberY = o.y;
-            }
-        } else if (unitAdjustState(*u, UnitState::Moving)) {
-            u->oldState = UnitState::None;
-            u->targetX = o.x;
-            u->targetY = o.y;
-            if (modernMovement_ && isModernVehicle(*u)) formationBatch_.push_back({o.side, o.unitIndex, o.x, o.y});
-        }
-        // BlockFrom/BlockTo/pos_steps are untouched: a unit in mid-step finishes the step.
+        moveTo(*u, o.x, o.y);
     } else {
         // ExecStopOrder 0x4576b0: finish the current step and stop.
         switch (u->state) {
@@ -717,6 +756,7 @@ void World::tick() {
     orders_.clear();
     if (modernMovement_) modernIndexVehicles();  // not original: Modern movement's cell index
     for (const auto& o : orders) processOrder(o);
+    if (!moveRoutes_.empty()) updateMoveRoutes();
     if (!formationBatch_.empty()) applyModernFormations();  // not original: Modern group moves
     updateCheats();  // not original: free cheat deliveries waiting for a delivery slot
     updateRally();   // not original: units that left a factory with a rally point
@@ -785,6 +825,7 @@ void World::freeUnit(Side& side, Unit& u) {
     if (t.specialBehavior == behaviour::kHarvester) --side.harvesterCount;
     else if (t.specialBehavior == behaviour::kCarryall && !(u.flags & 0x800)) --side.carryallCount;
     if (t.specialBehavior == behaviour::kCarryall) --side.carryallsAlive;
+    if (!moveRoutes_.empty()) cancelMoveRoute(side.id, u.index);
     if (!attackMoves_.empty()) cancelAttackMove(side.id, u.index);  // not original (attack_move.cpp)
     u.state = UnitState::None;
     --side.unitsExistPerType[u.type];

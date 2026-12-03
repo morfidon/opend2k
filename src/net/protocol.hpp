@@ -14,7 +14,7 @@
 namespace d2k::net {
 
 // The network protocol: the lockstep packets + the game start / order encoding (kMpProtocol).
-inline constexpr std::uint32_t kNetProtocol = 2002 + game::kMpProtocol;
+inline constexpr std::uint32_t kNetProtocol = 2003 + game::kMpProtocol;
 inline constexpr std::uint32_t kNetMagic = 0x4E4B3244;  // "D2KN"
 
 enum class MsgType : std::uint8_t {

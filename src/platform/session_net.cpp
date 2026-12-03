@@ -192,6 +192,7 @@ void Session::netRecordOrders() {
         const int side = o.side;
         if (side != playerSide_ && world_->diplomacy(playerSide_, side) != 0) continue;
         switch (o.order.kind) {
+        case game::World::Order::AppendMove:
         case game::World::Order::Move:
         case game::World::Order::Stop:
         case game::World::Order::AttackUnit:

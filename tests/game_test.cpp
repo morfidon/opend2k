@@ -4060,6 +4060,42 @@ void testReinforcementSaveRoundTrip() {
 // Attack-move (attack_move.cpp, not original): a tank sent past enemy vehicles engages each one
 // that comes into weapon range, then goes on and guards at the destination. A plain move order on
 // the same layout passes them without a shot (the original's moving units never auto-target).
+void testQueuedMove() {
+    CombatFixture f;
+    for (bool modern : {false, true}) {
+        auto w = f.world(40, 16);
+        w->setModernMovement(modern);
+        int id = w->addUnit(0, kTank, 2, 5, 2, 5);
+        auto& u = w->sides()[0].units[id];
+        u.selected = true;
+        w->smartOrder(0, 10 * 32 + 16, 5 * 32 + 16, false, false, true);
+        w->orderMove(0, id, 10, 12, true);
+        w->orderMove(0, id, 20, 12, true);
+        w->tick();
+        auto resumed = f.world(40, 16);
+        loadWorldState(*resumed, saveWorldState(*w));
+        int reached = 0;
+        const std::array<std::array<int, 2>, 3> points{{{10, 5}, {10, 12}, {20, 12}}};
+        for (int tick = 0; tick < 900; ++tick) {
+            w->tick();
+            resumed->tick();
+            if (reached < 3 && u.blockFromX == points[reached][0] && u.blockFromY == points[reached][1]) ++reached;
+        }
+        CHECK(reached == 3);
+        CHECK(worldSyncHash(*w) == worldSyncHash(*resumed));
+        for (bool stop : {false, true}) {
+            w->orderMove(0, id, 30, 12);
+            w->orderMove(0, id, 30, 5, true);
+            w->tick();
+            if (stop) w->orderStop(0, id);
+            else w->orderMove(0, id, 12, 8);
+            for (int tick = 0; tick < 600; ++tick) w->tick();
+            if (stop) CHECK(u.blockFromX < 16);
+            else CHECK(u.blockFromX == 12 && u.blockFromY == 8);
+        }
+    }
+}
+
 void testAttackMove() {
     CombatFixture f;
     auto make = [&]() {
@@ -10205,6 +10241,27 @@ void testNetMesh() {
         return c.ok;
     };
 
+    // Two players append waypoints while their units are already moving.
+    {
+        NetGroupPlan plan;
+        plan.ticks = 300;
+        plan.cond = lossy;
+        plan.script = [](World& w, int side, int, std::uint32_t tick) {
+            if (tick != 5) return;
+            const int unit = w.sides()[side].firstUnit;
+            w.orderMove(side, unit, 15, 15);
+            w.orderMove(side, unit, 15, 20, true);
+            w.orderMove(side, unit, 20, 20, true);
+        };
+        const auto result = runNetGroup(make, set, 2, 0, plan);
+        CHECK(result.ok && result.hash[0] == result.hash[1]);
+        const auto& replay = result.replays[1];
+        CHECK(std::count_if(replay.orders.begin(), replay.orders.end(), [](const StampedOrder& o) {
+            return o.order.kind == World::Order::AppendMove;
+        }) == 4);
+        replayOk(replay, "queued waypoints");
+    }
+
     // (1) Adaptive input delay: a slow, jittery link (40..160 ms one way). The authority raises the delay; every
     // peer switches in the same tick; the hashes stay equal.
     {
@@ -12299,6 +12356,7 @@ int main() {
     testCheatReinforcements();
     testRallyPoint();
     testReinforcementSaveRoundTrip();
+    testQueuedMove();
     testAttackMove();
     testAttackMoveSaveRoundTrip();
     testAutoQueueCounts();

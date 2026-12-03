@@ -1984,7 +1984,7 @@ void Session::originalLeftClick(float sx, float sy) {
     // World::smartOrder = the order part of 0x4433a0 (units, or a selected own turret when no
     // units are selected). Unit orders play the unit response; turret orders are silent.
     auto order = [&] {
-        const game::SmartOrder r = world.smartOrder(side, wx, wy, ctrl, alt);
+        const game::SmartOrder r = world.smartOrder(side, wx, wy, ctrl, alt, shift);
         logOrder("left click", r, wx, wy);
         if (r == game::SmartOrder::Move || r == game::SmartOrder::AttackUnit || r == game::SmartOrder::AttackBuilding ||
             r == game::SmartOrder::AttackTile)
@@ -1994,7 +1994,7 @@ void Session::originalLeftClick(float sx, float sy) {
     // Shrouded cell: move there (GenerateUnitMoveOrder) if anything is selected.
     if (world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1)) {
         if (anySel) {
-            for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty);  // max 64 (Order limit)
+            for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty, shift);  // max 64 (Order limit)
             unitResponse(true);
             orderFeedback(Feedback::Move, fx, fy);  // + AddCursorPuffAnimationToQueue
         }
@@ -2177,12 +2177,13 @@ bool Session::minimapOrder(float wx, float wy, bool smart) {
         orderFeedback(Feedback::RadarAttackMove, cx, cy);
         return true;
     }
+    const SDL_Keymod mod = SDL_GetModState();
+    const bool append = (mod & SDL_KMOD_SHIFT) != 0;
     if (smart && !(world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
-        const SDL_Keymod mod = SDL_GetModState();
         game::SmartOrder r =
-            world.smartOrder(side, int(cx), int(cy), (mod & SDL_KMOD_CTRL) != 0, (mod & SDL_KMOD_ALT) != 0);
+            world.smartOrder(side, int(cx), int(cy), (mod & SDL_KMOD_CTRL) != 0, (mod & SDL_KMOD_ALT) != 0, append);
         if (r == game::SmartOrder::Friendly) {
-            for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty);
+            for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty, append);
             r = game::SmartOrder::Move;
         }
         int ts = -1, ti = -1;
@@ -2200,7 +2201,7 @@ bool Session::minimapOrder(float wx, float wy, bool smart) {
         unitResponse(true);
         return true;
     }
-    for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty);  // GenerateUnitMoveOrder (max 64)
+    for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty, append);  // GenerateUnitMoveOrder (max 64)
     unitResponse(true);
     orderFeedback(Feedback::RadarMove, cx, cy);
     return true;
@@ -2840,11 +2841,11 @@ void Session::handleEvent(const SDL_Event& ev) {
                         uiSound("BUTTON");
                     } else {
                         game::SmartOrder r = world.smartOrder(side, int(wx), int(wy), (mod & SDL_KMOD_CTRL) != 0,
-                                                              (mod & SDL_KMOD_ALT) != 0);
+                                                              (mod & SDL_KMOD_ALT) != 0, (mod & SDL_KMOD_SHIFT) != 0);
                         logOrder("right click", r, int(wx), int(wy));
                         if (r == game::SmartOrder::Friendly && anyUnitSelected()) {
                             const int tx = int(wx) >> 5, ty = int(wy) >> 5;
-                            for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty);
+                            for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty, (mod & SDL_KMOD_SHIFT) != 0);
                             r = game::SmartOrder::Move;
                         }
                         int ts = -1, ti = -1;
