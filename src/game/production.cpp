@@ -144,10 +144,6 @@ void World::updateIcons(int side) {
     const auto& T = rules_.templates->bin;
     Side& s = sides_[side];
     const std::vector<int> prevB = s.buildingIcons, prevU = s.unitIcons;
-    s.buildingIcons.clear();  // FUN_0046c640
-    s.unitIcons.clear();
-    std::array<std::uint8_t, formats::kMaxBuildingTypes> houses{};  // owner-house mask per existing group
-    bool conyard = false;
     int minX = width_, minY = height_, maxX = 0, maxY = 0;
     if (s.firstBuilding == -1) {
         minX = minY = 0;
@@ -155,8 +151,6 @@ void World::updateIcons(int side) {
         for (int i = s.firstBuilding; i != -1; i = s.nextObject(i)) {
             const Building& b = s.buildings[i];
             const auto& t = buildingTemplate(b);
-            if (t.techLevelBuild == 9) conyard = true;  // the construction yard marker
-            houses[t.buildingGroup % formats::kMaxBuildingTypes] |= t.ownerHouse;
             const int bx = div32(px16(b.posX)), by = div32(px16(b.posY));
             minX = std::min(minX, bx - 2);
             maxX = std::max(maxX, (t.artWidth >> 5) + bx + 2);
@@ -164,8 +158,6 @@ void World::updateIcons(int side) {
             maxY = std::max(maxY, by + 2);
         }
     }
-    // (Map rule buildingsAlwaysNeedPrerequisites: the flags are rebuilt every time, not sticky.)
-    if (!conyard || rulesExt().buildingsAlwaysNeedPrerequisites) s.buildable.fill(0);
     if (minX == 0 && minY == 0) {
         minX = width_;
         minY = height_;
@@ -182,6 +174,48 @@ void World::updateIcons(int side) {
     s.baseMaxY = std::min(maxY, height_ - 1) & 0xff;
     s.baseMinX = minX < 1 ? 0 : (minX & 0xff);
     s.baseMaxX = std::min(maxX, width_ - 1) & 0xff;
+    collectBuildIcons(side, s);
+    // Icons that disappeared cancel their production with a refund of the progress share.
+    for (int old : prevB) {
+        if (std::find(s.buildingIcons.begin(), s.buildingIcons.end(), old) != s.buildingIcons.end()) continue;
+        ProductionSlot& q = s.buildingQueue;
+        if (q.type >= 0 && old == q.type) {
+            returnCredits(side, static_cast<std::int32_t>((q.progress * buildingCost(q.type, 0, side)) / kBuildDone));
+            q.type = -1;
+        }
+    }
+    for (int old : prevU) {
+        if (std::find(s.unitIcons.begin(), s.unitIcons.end(), old) != s.unitIcons.end()) continue;
+        for (auto& q : s.unitQueue)
+            if (q.type >= 0 && old == q.type) {
+                returnCredits(side, static_cast<std::int32_t>((q.progress * unitCost(q.type, side)) / kBuildDone));
+                q.type = -1;
+            }
+    }
+    if (isHuman(side)) {
+        const int dh = gid(T, 19);  // Death Hand missile
+        if (std::find(prevU.begin(), prevU.end(), dh) == prevU.end() &&
+            std::find(s.unitIcons.begin(), s.unitIcons.end(), dh) != s.unitIcons.end())
+            mentat(side, "DEATHPREPPING", true);
+    }
+}
+
+// Read the actual buildings from the world. The destination contains only the production
+// state needed here, so a preview can advance an upgrade without changing the simulation.
+void World::collectBuildIcons(int side, Side& s) const {
+    const auto& T = rules_.templates->bin;
+    const Side& owner = sides_[side];
+    s.buildingIcons.clear();  // FUN_0046c640
+    s.unitIcons.clear();
+    std::array<std::uint8_t, formats::kMaxBuildingTypes> houses{};  // owner-house mask per existing group
+    bool conyard = false;
+    for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i)) {
+        const auto& t = buildingTemplate(owner.buildings[i]);
+        if (t.techLevelBuild == 9) conyard = true;
+        houses[t.buildingGroup % formats::kMaxBuildingTypes] |= t.ownerHouse;
+    }
+    // (Map rule buildingsAlwaysNeedPrerequisites: the flags are rebuilt every time, not sticky.)
+    if (!conyard || rulesExt().buildingsAlwaysNeedPrerequisites) s.buildable.fill(0);
     const std::uint8_t tech = static_cast<std::uint8_t>(s.techLevel);
     auto upgradesOf = [&](int g) { return g >= 0 && g < formats::kMaxBuildingTypes ? s.upgrades[g] : 0; };
     auto housesOf = [&](int g) { return g >= 0 && g < formats::kMaxBuildingTypes ? houses[g] : 0; };
@@ -239,30 +273,26 @@ void World::updateIcons(int side) {
         const int v = sideVersionOfUnit(s, t.unitGroup, true);
         if (v >= 0 && s.unitIcons.size() < 60) s.unitIcons.push_back(v);  // AddUnitIcon 0x46c6d0
     }
-    applyBuildOverrides(side);  // not original: cheat overrides (no-op without any)
-    // Icons that disappeared cancel their production with a refund of the progress share.
-    for (int old : prevB) {
-        if (std::find(s.buildingIcons.begin(), s.buildingIcons.end(), old) != s.buildingIcons.end()) continue;
-        ProductionSlot& q = s.buildingQueue;
-        if (q.type >= 0 && old == q.type) {
-            returnCredits(side, static_cast<std::int32_t>((q.progress * buildingCost(q.type, 0, side)) / kBuildDone));
-            q.type = -1;
-        }
-    }
-    for (int old : prevU) {
-        if (std::find(s.unitIcons.begin(), s.unitIcons.end(), old) != s.unitIcons.end()) continue;
-        for (auto& q : s.unitQueue)
-            if (q.type >= 0 && old == q.type) {
-                returnCredits(side, static_cast<std::int32_t>((q.progress * unitCost(q.type, side)) / kBuildDone));
-                q.type = -1;
-            }
-    }
-    if (isHuman(side)) {
-        const int dh = gid(T, 19);  // Death Hand missile
-        if (std::find(prevU.begin(), prevU.end(), dh) == prevU.end() &&
-            std::find(s.unitIcons.begin(), s.unitIcons.end(), dh) != s.unitIcons.end())
-            mentat(side, "DEATHPREPPING", true);
-    }
+    applyBuildOverrides(side, s);  // not original: cheat overrides (no-op without any)
+}
+
+UpgradeUnlocks World::upgradeUnlocks(int side, int group) const {
+    if (side < 0 || side >= kMaxSides || group < 0 || group >= formats::kMaxBuildingTypes) return {};
+    const Side& owner = sides_[side];
+    if (owner.upgrades[group] >= 3) return {};
+    Side preview;
+    preview.house = owner.house;
+    preview.techLevel = owner.techLevel;
+    preview.buildable = owner.buildable;
+    preview.upgrades = owner.upgrades;
+    ++preview.upgrades[group];
+    collectBuildIcons(side, preview);
+    auto removeAvailable = [](auto& icons, const auto& current) {
+        std::erase_if(icons, [&](int t) { return std::find(current.begin(), current.end(), t) != current.end(); });
+    };
+    removeAvailable(preview.buildingIcons, owner.buildingIcons);
+    removeAvailable(preview.unitIcons, owner.unitIcons);
+    return {std::move(preview.buildingIcons), std::move(preview.unitIcons)};
 }
 
 // w_CanUnitBeBuilt 0x4430d0: one unit at a time per factory group (special weapons excepted).

@@ -606,10 +606,17 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         case Item::Cancel: lines = {{tr("Cancel"), gold}, {tr("Drop all picks"), hint}}; break;
         case Item::Upgrade: {
             const game::QueueState uq = w.upgradeQueue(side);
-                        // Game names are in the active code page: UTF-8 before mixing them with our labels.
-            const std::string name = formats::lang::toUtf8(buildingName(w, it.type), formats::lang::activeCodepage());
+            const std::string name = buildingName(w, it.type);
             lines.push_back({trf("Upgrade %s", name.c_str()), gold});
             lines.push_back({trf("Level %d to %d", it.level, it.level + 1) + "   $" + std::to_string(it.cost), gold});
+            const auto unlocks = w.upgradeUnlocks(side, it.group);
+            if (unlocks.buildings.empty() && unlocks.units.empty()) {
+                lines.push_back({tr("No new production options right now"), hint});
+            } else {
+                lines.push_back({tr("Unlocks"), good});
+                for (int t : unlocks.units) lines.push_back({unitName(w, t), good});
+                for (int t : unlocks.buildings) lines.push_back({buildingName(w, t), good});
+            }
             if (uq.active && uq.type == it.type) {
                 lines.push_back({uq.onHold ? tr("On hold") : trf("Upgrading %d%%", int(uq.fraction * 100)), good});
                 lines.push_back({uq.onHold ? tr("Left: resume   Right: cancel") : tr("Right: hold"), hint});

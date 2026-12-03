@@ -371,9 +371,8 @@ void World::updateCheats() {
 
 // End of updateIcons: Blocked templates leave the sidebar lists, Allowed ones join them
 // (the type itself, whatever its house, prerequisites or tech level).
-void World::applyBuildOverrides(int side) {
+void World::applyBuildOverrides(int side, Side& s) const {
     const auto& T = rules_.templates->bin;
-    Side& s = sides_[side];
     const auto& bo = cheats_.buildingOverride[side];
     const auto& uo = cheats_.unitOverride[side];
     auto blocked = [](std::uint8_t m) { return m == static_cast<std::uint8_t>(BuildOverride::Blocked); };

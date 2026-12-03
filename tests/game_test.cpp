@@ -1525,6 +1525,29 @@ void testPrimaryClick() {
         if (s.units[i].type == kTank) CHECK(s.units[i].blockFromX == 19);  // factory 2 (18,10) + exit point 1 (1,2)
 }
 
+void testUpgradeUnlocks() {
+    EcoFixture fx;
+    auto& t = fx.templates->bin;
+    t.units[kTank].prereq1UpgradesNeeded = 1;
+    t.units[kHarv].prereq1UpgradesNeeded = 2;
+    t.buildings[kWind].prereq2BuildingGroup = kGrpHeavy;
+    t.buildings[kWind].prereq2OwnerHouse = 1;
+    t.buildings[kWind].prereq2UpgradesNeeded = 1;
+    auto w = fx.world(32, 32, kBuildRock);
+    w->addBuilding(0, kYard, 2, 2, true);
+    w->addBuilding(0, kHeavy, 10, 10, true);
+    const auto hash = worldSyncHash(*w);
+    const auto first = w->upgradeUnlocks(0, kGrpHeavy);
+    CHECK(first.units == std::vector<int>{kTank});
+    CHECK(first.buildings == std::vector<int>{kWind});
+    CHECK(worldSyncHash(*w) == hash);
+    ++w->sides()[0].upgrades[kGrpHeavy];
+    w->updateIcons(0);
+    const auto second = w->upgradeUnlocks(0, kGrpHeavy);
+    CHECK(second.units == std::vector<int>{kHarv});
+    CHECK(second.buildings.empty());
+}
+
 // A unit is paid for progressively and leaves the factory at exit point 1 towards exit point 2.
 void testUnitProduction() {
     EcoFixture fx;
@@ -12292,6 +12315,7 @@ int main() {
     testStorageCap();
     testSpendAndDrip();
     testPowerBalance();
+    testUpgradeUnlocks();
     testUnitProduction();
     testPrimaryClick();
     testBuildingPlacement();

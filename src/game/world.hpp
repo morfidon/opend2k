@@ -598,6 +598,10 @@ struct SideEconomy {
     std::int32_t cashDrip = 0, spiceDrip = 0;       // pending (not yet paid out) changes
     std::uint32_t powerOutput = 0, powerDemand = 0, powerPercent = 0;
 };
+struct UpgradeUnlocks {
+    std::vector<int> buildings, units;  // production template IDs newly available at the next level
+};
+
 struct BuildOption {
     int type = -1;        // unit or building template index
     int group = -1;       // unit group / building group
@@ -1151,6 +1155,7 @@ public:
     // Sidebar contents right now (CSide icon lists, in sidebar order).
     std::vector<BuildOption> buildableBuildings(int side) const;
     std::vector<BuildOption> buildableUnits(int side) const;
+    UpgradeUnlocks upgradeUnlocks(int side, int group) const;
     std::vector<BuildOption> upgradableBuildings(int side) const;  // CanSideUpgradeBuildingGroup
     // Queue state. Units have one slot per factory kind (10 slots); unitQueueFor finds the slot
     // holding `type` (inactive state when none).
@@ -1651,7 +1656,8 @@ private:
     void cancelAttackMove(int side, int unitIndex);
     void updateAttackMoves();  // before ModelUpdate: engage / resume / guard at the destination
     bool attackMoveAcquire(Unit& u, AttackMove& r);
-    void applyBuildOverrides(int side);        // end of updateIcons
+    void collectBuildIcons(int side, Side& result) const;
+    void applyBuildOverrides(int side, Side& result) const;        // end of updateIcons
     bool cheatProductionNoFactory(int side, ProductionSlot& q);  // allowed unit without a factory
     bool cheatDeliveryTarget(int side, int& x, int& y) const;
 

@@ -25,6 +25,8 @@
  "Klicken oder Enter drücken, um zum Menü zurückzukehren", "Haz clic o pulsa Intro para volver al menú",
  "Щёлкните или нажмите Enter, чтобы вернуться в меню"},
 {"LV %d>%d", "NIV %d>%d", "ST %d>%d", "NV %d>%d", "УР %d>%d"},
+{"Unlocks", "Débloque", "Schaltet frei", "Desbloquea", "Открывает"},
+{"No new production options right now", "Aucune nouvelle production pour le moment", "Derzeit keine neuen Bauoptionen", "Sin nuevas opciones de producción por ahora", "Пока нет новых вариантов производства"},
 {"Upgrade %s", "Améliorer : %s", "%s aufrüsten", "Mejorar %s", "Улучшить: %s"},
 {"Level %d to %d", "Niveau %d à %d", "Stufe %d auf %d", "Nivel %d a %d", "Уровень %d → %d"},
 {"Upgrading %d%%", "Amélioration %d %%", "Aufrüstung %d %%", "Mejorando %d %%", "Улучшение %d%%"},
