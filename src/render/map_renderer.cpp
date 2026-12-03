@@ -686,7 +686,11 @@ void MapRenderer::drawShroud(const game::World& w, const Camera& cam, int viewW,
             const int s = w.cell(x, y).shroud;
             const int low = s & 0xF;
             if (low == 0 && !w.outsideSight(x, y)) continue;
-            const SDL_FRect dst{edge(x, ox), edge(y, oy), edge(x + 1, ox) - edge(x, ox), edge(y + 1, oy) - edge(y, oy)};
+            const int first = x;
+            if (low == 0) {
+                while (x + 1 < x1 && (w.cell(x + 1, y).shroud & 0xF) == 0 && w.outsideSight(x + 1, y)) ++x;
+            }
+            const SDL_FRect dst{edge(first, ox), edge(y, oy), edge(x + 1, ox) - edge(first, ox), edge(y + 1, oy) - edge(y, oy)};
             if (low == 0) {
                 SDL_BlendMode previous;
                 SDL_GetRenderDrawBlendMode(r_, &previous);
