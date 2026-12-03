@@ -522,7 +522,7 @@ void App::netConnectFrame() {
     if (netConnect_->failed()) return giveUp(netConnect_->error());
     if (netConnect_->started()) {
         const game::MpStart mp = netConnect_->start();
-        if (!netConnect_->isHost() && mpDataHash(dataDir_, mp) != mp.dataHash) {
+        if (!netConnect_->isHost() && !mpCanStartWithLocalContent(dataDir_, mp)) {
             const std::string why = "Map / data mismatch: " + gameStartOf(mp).map + " or its mission file differs from the host's";
             netConnect_->abort(why);
             return giveUp(why);

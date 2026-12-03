@@ -63,6 +63,12 @@ std::uint64_t mpDataHash(const std::string& dataDir, const game::MpStart& m) {
     return mine;
 }
 
+bool mpCanStartWithLocalContent(const std::string& dataDir, const game::MpStart& m) {
+    if (m.saveHash) return mpDataHash(dataDir, m) == m.dataHash;
+    const auto& file = m.campaign() ? m.mission : m.map;
+    return mpContent(dataDir, m.campaign(), file, m.campaignId, mpDownloadDir(m.dataHash)).complete;
+}
+
 std::uint64_t mpContentHash(const std::string& dataDir, const net::LobbySettings& set) {
     if (set.loading()) return 0;  // a saved game has its own check (the save's content hash)
     const bool mission = set.mode == net::LobbyMode::CoopCampaign;
@@ -859,14 +865,12 @@ int runMpHeadless(const Options& o, const Settings& s, const std::string& dataDi
         if (!isHost) conn->abort(std::string("cannot load the game: ") + e.what());
         return fail(std::string("cannot load the game: ") + e.what());
     }
-    if (!isHost) {
+    if (!isHost && !mpCanStartWithLocalContent(dataDir, start)) {
         const std::uint64_t mine = mpDataHash(dataDir, start);
-        if (mine != start.dataHash) {
-            const std::string why = "map / data mismatch: " + gameStartOf(start).map + " or its mission file differs (host " + hex(start.dataHash) +
+        const std::string why = "map / data mismatch: " + gameStartOf(start).map + " or its mission file differs (host " + hex(start.dataHash) +
                                     ", here " + hex(mine) + ")";
-            conn->abort(why);
-            return fail(why);
-        }
+        conn->abort(why);
+        return fail(why);
     }
     g->start.mp = start;
     auto game = conn->takeGame(steadyMs());

@@ -1382,6 +1382,8 @@ MenuResult Menu::pageLobby() {
                 ui_.text(ui_.ellipsize(t, area.w, rs), area.x, st_.r(0, 206, 0, 0).y, theme::kText, rs);
             } else if (xt.state == net::XferState::Done) {
                 ui_.wrapped(tr("Files received. Checking them..."), area, theme::kDim, ts_);
+            } else if (f == net::FilesState::Different && set.transfer != net::XferAvail::Offer) {
+                msg = tr("Your files differ from the host's. You can play, but the game may go out of sync.");
             } else if (xt.state == net::XferState::MissingOriginal || (set.transfer == net::XferAvail::Nothing && set.contentHash != 0)) {
                 msg = tr("Missing original game data: install the game data");
             } else if (set.transfer == net::XferAvail::Offer) {
@@ -1753,8 +1755,6 @@ MenuResult Menu::pageLobby() {
             const char* name = L.players[static_cast<std::size_t>(prow)].name.c_str();
             blocker = what == net::FilesState::Missing
                           ? trf(campaign ? "%s does not have the files of this mission" : "%s does not have the files of this map", name)
-                      : what == net::FilesState::Different
-                          ? trf(campaign ? "%s has other files than the host for this mission" : "%s has other files than the host for this map", name)
                           : trf("Checking %s's files...", name);
         }
     }

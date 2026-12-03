@@ -510,7 +510,7 @@ int firstFilesProblem(const LobbyState& s, FilesState* what) {
     if (s.set.contentHash == 0 || s.set.loading()) return -1;
     for (std::size_t i = 1; i < s.players.size(); ++i) {
         const LobbyPlayer& p = s.players[i];
-        if (!p.human || p.files == FilesState::Same) continue;
+        if (!p.human || p.files == FilesState::Same || p.files == FilesState::Different) continue;
         if (what) *what = p.files;
         return static_cast<int>(i);
     }
@@ -530,7 +530,6 @@ std::string lobbyBlocker(const LobbyState& s) {
         if (const int row = firstFilesProblem(s, &what); row >= 0) {
             const std::string& n = s.players[static_cast<std::size_t>(row)].name;
             if (what == FilesState::Missing) return n + " does not have the files of this " + (t.mode == LobbyMode::CoopCampaign ? "mission" : "map");
-            if (what == FilesState::Different) return n + " has other files than the host for this " + (t.mode == LobbyMode::CoopCampaign ? "mission" : "map");
             return "checking " + n + "'s files";
         }
     }

@@ -34,6 +34,7 @@ std::string trRegion(const net::OnlineRegion& r);
 // The rules files every peer must share (data/bin: Templates.bin, VARS.BIN, SPEED, ARMOUR, TILEDATA,
 // TECHPOS, BUILEXP, CIRCLES, TILEATR1..7): FNV-1a of names + bytes; checked at HELLO.
 std::uint64_t mpRulesHash(const std::string& dataDir);
+bool mpCanStartWithLocalContent(const std::string& dataDir, const game::MpStart& m);
 // The content fingerprint of a lobby choice (formats/content_manifest.hpp): the map / mission and everything it loads.
 // 0 = this machine cannot load it (a file is missing) or nothing to check (a saved game).
 std::uint64_t mpContentHash(const std::string& dataDir, const net::LobbySettings& set);

@@ -193,8 +193,7 @@ std::vector<int> lobbySeats(const LobbyState& s);
 std::vector<LobbySavedSeat> savedSeatsOf(const game::MpStart& resume);
 // Why the host cannot start yet ("" = it can): not everyone ready, too few players, ...
 std::string lobbyBlocker(const LobbyState& s);
-// The file check of the human rows: the first player whose files are not the host's (row index, state), -1 = all same
-// (or nothing to check). The menu translates it; lobbyBlocker words it in English.
+// First human joiner with missing or unchecked files, or -1 if everyone can proceed.
 int firstFilesProblem(const LobbyState& s, FilesState* what = nullptr);
 // The identity of what the host chose (mode, map / mission, campaign, fingerprint): a changed key means the players
 // must compute their fingerprint again.

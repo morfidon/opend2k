@@ -10469,7 +10469,7 @@ void testLobby() {
 
 // Content fingerprints in the lobby (docs/multiplayer.md "Same files on every machine"): host and client each
 // have a synthetic community map / mission in their own data folder; the same files give "Same" and an allowed
-// start, a changed byte "Different", a missing file "Missing" - each blocks the start.
+// start, a changed byte "Different" allows a start, a missing file "Missing" blocks it.
 namespace {
 void writeTestFile(const std::filesystem::path& p, const std::string& bytes) {
     std::filesystem::create_directories(p.parent_path());
@@ -10572,26 +10572,18 @@ void testLobbyContent() {
         CHECK(client.lobby().players[1].files == net::FilesState::Same);
         CHECK(net::lobbyBlocker(host.state()).empty());
         CHECK(net::firstFilesProblem(host.state()) < 0);
-        // A different file: "different" and no start (the map for a skirmish, the mods folder for a mission).
-        client.setContentResolver(resolver(mission ? modsDiffData : diffData, mission));  // (re-fingerprints at the next lobby state)
-        run(1500);
-        ready();
-        net::FilesState what = net::FilesState::Same;
-        const int row = net::firstFilesProblem(host.state(), &what);
-        CHECK(row == 1 && what == net::FilesState::Different && host.state().players[1].files == net::FilesState::Different);
-        CHECK(net::lobbyBlocker(host.state()).find("other files") != std::string::npos);
-        CHECK(!host.start(1, 0));  // the start is refused while a human's files differ
         // Files missing on the client: "missing".
         client.setContentResolver(resolver(emptyData, mission));
         run(1500);
         CHECK(host.state().players[1].files == net::FilesState::Missing && net::lobbyBlocker(host.state()).find("does not have") != std::string::npos);
-        // Back to the same files: allowed again.
-        client.setContentResolver(resolver(sameData, mission));
+        CHECK(!host.start(1, 99));
+        client.setContentResolver(resolver(mission ? modsDiffData : diffData, mission));
         run(1500);
         ready();
-        CHECK(host.state().players[1].files == net::FilesState::Same && net::lobbyBlocker(host.state()).empty());
+        CHECK(host.state().players[1].files == net::FilesState::Different);
+        CHECK(net::lobbyBlocker(host.state()).empty());
         CHECK(host.start(1, 99));
-        std::printf("lobby content (%s): same -> start allowed; changed file -> different, blocked; no files -> missing, blocked: ok\n",
+        std::printf("lobby content (%s): same -> start allowed; changed file -> different, allowed; no files -> missing, blocked: ok\n",
                     mission ? "co-op mission with a mods folder" : "community map");
     }
     fs::remove_all(root, ec);
@@ -10829,7 +10821,7 @@ void testFileTransfer() {
         run(1500);
         CHECK(host.state().players[1].ready);
         CHECK(host.state().players.size() == 2 && host.state().players[1].files == (mission ? net::FilesState::Missing : net::FilesState::Different));
-        CHECK(!host.start(1, fp));
+        CHECK(net::lobbyBlocker(host.state()).empty() == !mission);
         // "Get files from host" (as NetConnect::requestFiles).
         const fs::path stage = downloads / (hexOf(fp) + ".part"), final = downloads / hexOf(fp);
         net::FileReceiver::Hooks hk;
