@@ -1852,6 +1852,8 @@ private:
     std::vector<std::int32_t> vehicleAt_;    // per cell: (side << 16 | index) + 1 of the vehicle there, 0 = none
     std::uint32_t vehicleAtTick_ = 0xFFFFFFFFu;
     std::vector<std::int32_t> astarG_, astarFrom_;  // A* scratch (per cell)
+    std::vector<std::uint64_t> astarOpen_;
+    std::vector<int> astarPath_;
     struct RouteCell {
         std::uint32_t seen = 0, terrainStamp = 0;
         int cost = 0;  // entry surcharge, or -1 if this vehicle cannot enter in this search
