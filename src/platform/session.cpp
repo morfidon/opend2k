@@ -1513,6 +1513,7 @@ void Session::drawClassicPeek(const game::World& world, const game::Scenario& s,
         if (!peekTarget_) return;
         SDL_SetTextureBlendMode(peekTarget_, SDL_BLENDMODE_NONE);
     }
+    peekMap_->repairHealthBars = mapRenderer_->repairHealthBars;
     peekMap_->allHealthBarsHeld = mapRenderer_->allHealthBarsHeld;
     peekMap_->playerSide = playerSide_;
     peekMap_->showShroud = mapRenderer_->showShroud;
@@ -4130,7 +4131,9 @@ void Session::render(Ui& ui) {
 
 void Session::renderFrame(Ui& ui) {
     syncGraphics();
-    mapRenderer_->allHealthBarsHeld = !paused_ && !chatOpen_ && !cheatsOpen_ && (SDL_GetModState() & SDL_KMOD_ALT) != 0;
+    const bool showHealthOverlay = !paused_ && !chatOpen_ && !cheatsOpen_;
+    mapRenderer_->repairHealthBars = showHealthOverlay && cursorMode_ == 2;
+    mapRenderer_->allHealthBarsHeld = showHealthOverlay && (SDL_GetModState() & SDL_KMOD_ALT) != 0;
     if (modelsJob_.valid()) syncModels();  // setAsyncModels: swap the models in once they are read
     layout();
     game::World& world = *world_;
@@ -4283,6 +4286,7 @@ void Session::renderFrame(Ui& ui) {
         o3.shroudFade = shroudFadeWanted();
         o3.playerSide = playerSide_;
         o3.healthBars = static_cast<int>(mapRenderer_->allHealthBarsHeld ? Settings::HealthBars::Always : settings_.healthBars);
+        o3.repairHealthBars = mapRenderer_->repairHealthBars;
         o3.groupNumbers = groupNumbersMode();
         o3.infantryScale = infantryScaleDrawn();
         if (models3d_) models3d_->setInfantryScale(o3.infantryScale);  // (also read by the model picking)

@@ -247,6 +247,7 @@ public:
         bool showShroud = true;
         bool shroudFade = false;  // Shroud = Soft: newly revealed cells fade in (render::SoftShroud::setFrame)
         int playerSide = 0;
+        bool repairHealthBars = false;
         int healthBars = 2;  // Settings::healthBars: 0 selected, 1 damaged buildings, 2 always
         int groupNumbers = 0;  // Settings::groupNumbers: 0 off, 1 selected units, 2 always (own units)
         render::TtfFont* groupFont = nullptr;  // the badges' font (UiSkin's Play bold)

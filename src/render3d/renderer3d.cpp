@@ -3993,6 +3993,7 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
         SDL_RenderFillRect(r_, &fill);
     };
     for (const auto& side : w.sides()) {
+        const bool allBars = o.healthBars == 2 || (o.repairHealthBars && side.id == o.playerSide);
         // Buildings: as 2D Enhanced (MapRenderer::drawHealthBars): selected ones always, others
         // per the setting (Damaged / Always); own selected refinery / silo: the storage pips.
         for (int i = side.firstBuilding; i >= 0; i = side.nextObject(i)) {
@@ -4002,7 +4003,7 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
             if (t.specialBehavior == game::building_behaviour::kConcrete || t.hitPoints == 0) continue;
             if (buildingHidden(b)) continue;
             const float frac = std::clamp(float(b.health) / float(t.hitPoints), 0.f, 1.f);
-            if (!b.selected && (o.healthBars == 0 || (o.healthBars == 1 && frac >= 1.0f))) continue;
+            if (!b.selected && !allBars && (o.healthBars == 0 || frac >= 1.0f)) continue;
             const int fw = std::max(1, int(t.artWidth) / 32), fh = std::max(1, int(t.artHeight) / 32);
             const float top = terrain_.maxHeight(b.tileX, b.tileY, b.tileX + fw - 1, b.tileY + fh - 1);
             // Billboard: the top edge of the art box. Model: above the model's top over the middle
@@ -4054,7 +4055,7 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
             const int grp = o.groups ? o.groups->groupOf(u) : u.groupId;
             const bool badge = own && o.groupNumbers > 0 && o.groupFont && grp >= 1 && grp <= 10 &&
                                (u.selected || o.groupNumbers == 2);
-            const bool showBar = u.selected || o.healthBars == 2;
+            const bool showBar = u.selected || allBars;
             if (!showBar && !badge) continue;
             if ((u.flags & 0x4) && u.side != o.playerSide) continue;
             if (pointHidden(float(game::fixToPixel(u.posX)), float(game::fixToPixel(u.posY)))) continue;

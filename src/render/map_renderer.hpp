@@ -90,6 +90,7 @@ public:
     // only), 1 Damaged (also buildings below full health), 2 Always (every building and unit).
     // A selected building always shows corner brackets and its bar.
     int healthBars = 2;
+    bool repairHealthBars = false;  // show the local army while choosing a repair target
     bool allHealthBarsHeld = false;  // temporary Alt overlay, also in Original graphics
     // Enhanced (Settings::groupNumbers): own units' control-group badges. 0 off, 1 selected units,
     // 2 every grouped unit; drawn with groupFont (the UI's Play font; nullptr = none).

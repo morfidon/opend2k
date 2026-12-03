@@ -513,7 +513,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
         }
     }
     if (classicSelection) drawCursorPuffs(cam);  // Display__DrawBattlefield: after BlitBullets, before the shroud
-    if (!classicSelection || allHealthBarsHeld) {
+    if (!classicSelection || allHealthBarsHeld || repairHealthBars) {
         FrameProbe::Scope ps("hpBars");
         drawHealthBars(w, cam);
     }
@@ -2454,7 +2454,6 @@ void MapRenderer::drawBar(float x, float y, float bw, float bh, float frac) {
 // corner brackets around selected buildings, and unselected unit bars (Always), drawn above the
 // objects and under the shroud.
 void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
-    const bool all = allHealthBarsHeld || healthBars == 2;
     const auto hidden = [&](int x, int y) {
         return !w.inBounds(x, y) || w.outsideSight(x, y) || (showShroud && (w.cell(x, y).shroud & 0xF) == 1);
     };
@@ -2462,6 +2461,9 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
     const float z = std::round(std::clamp(std::sqrt(zoom), 1.0f, 2.0f) * 2) / 2;
     const float ox = std::round(cam.x * zoom), oy = std::round(cam.y * zoom);
     for (const auto& side : w.sides()) {
+        const bool repairSide = repairHealthBars && side.id == playerSide;
+        if (classicSelection && !allHealthBarsHeld && !repairSide) continue;
+        const bool all = allHealthBarsHeld || repairSide || healthBars == 2;
         for (int i = side.firstBuilding; i >= 0; i = side.nextObject(i)) {
             const auto& b = side.buildings[i];
             if (!b.alive || hidden(b.tileX, b.tileY) || b.state == 17 || (b.flags & 0x100000)) continue;
