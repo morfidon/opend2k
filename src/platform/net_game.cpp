@@ -318,7 +318,7 @@ net::LobbySettings lobbySettingsFrom(const Options& o, const Settings& s, const 
     t.difficulty = s.skirmishDifficulty;
     t.crates = s.skirmishCrates;
     t.rules = o.mpRulesSet ? parseMpRules(o.mpRules) : lobbyRulesOf(s);
-    t.gameSpeed = s.gameSpeed;
+    if (o.gameSpeed >= 0) t.gameSpeed = std::clamp(o.gameSpeed, Settings::kMinGameSpeed, Settings::kMaxGameSpeed);
     if (o.mpDelay >= 0) {  // a fixed input delay for the whole game
         t.inputDelay = std::max(1, o.mpDelay);
         t.adaptiveDelay = false;

@@ -116,7 +116,7 @@ struct LobbySettings {
     game::CoopCutscenes cutscenes = game::CoopCutscenes::Together;  // co-op mission lobby rule "Cutscenes": Off / Each player / Together
     bool briefing = true;  // co-op mission lobby rule "Briefing before the mission": every player sees the briefing first
     std::uint32_t rules = 0;  // game::mp_rules bits
-    int gameSpeed = 100;
+    int gameSpeed = 80;  // Fast for new multiplayer lobbies.
     int inputDelay = 6;
     bool adaptiveDelay = true;  // the input delay follows the round trips (else inputDelay for the whole game)
     int pauses = 3;       // pauses per player (game::kUnlimitedPauses = unlimited)

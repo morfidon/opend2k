@@ -578,7 +578,6 @@ bool Menu::mpHostSettings(net::LobbySettings& set, net::LobbyPlayer& me) {
     set.difficulty = settings_.skirmishDifficulty;
     set.crates = settings_.skirmishCrates;
     set.rules = lobbyRulesOf(settings_);
-    set.gameSpeed = settings_.gameSpeed;
     set.leaverAi = mode == 0;  // versus: the computer takes a leaver's side; co-op: the partner plays on
     if (!ok) {
         showNotice(tr("This mission cannot be played here"));
