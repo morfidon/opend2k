@@ -9,15 +9,16 @@
 namespace d2k::render {
 
 namespace {
+using platform::KeyAction;
 using Icon = UiSkin::Icon;
 using State = UiSkin::State;
 // Layout in original pixels, relative to the column's left edge (x) and the window top (y).
 constexpr float kRadarX = 8, kRadarY = 8, kRadarSize = 144;  // minimap frame
 constexpr float kRow1Y = 158, kRow1H = 24, kRow2Y = 186, kRow2H = 20;
-struct Def { float x, y, w, h; Icon icon; };
+struct Def { float x, y, w, h; Icon icon; KeyAction key = KeyAction::None; };
 constexpr Def kDefs[] = {
-    {8, kRow1Y, 34, kRow1H, Icon::Repair},     {46, kRow1Y, 34, kRow1H, Icon::Sell},
-    {84, kRow1Y, 34, kRow1H, Icon::Guard},     {122, kRow1Y, 34, kRow1H, Icon::Retreat},
+    {8, kRow1Y, 34, kRow1H, Icon::Repair, KeyAction::Repair},     {46, kRow1Y, 34, kRow1H, Icon::Sell, KeyAction::Sell},
+    {84, kRow1Y, 34, kRow1H, Icon::Guard, KeyAction::Guard},     {122, kRow1Y, 34, kRow1H, Icon::Retreat, KeyAction::Retreat},
     {8, kRow2Y, 72, kRow2H, Icon::Upgrade},    {84, kRow2Y, 72, kRow2H, Icon::Starport},
     {4, 3, 70, 17, Icon::Options},  // top-left of the window
 };
@@ -79,7 +80,7 @@ bool CommandPanel::contains(float x, float y) const {
     return timerShown_ && in(timerRect());
 }
 
-void CommandPanel::drawBlock(const game::World& w, int side, int cursorMode, bool upgradeLit, bool starportLit, float mouseX,
+void CommandPanel::drawBlock(const game::World& w, int side, int cursorMode, bool upgradeLit, bool starportLit, platform::KeyContext keys, float mouseX,
                              float mouseY) {
     // The whole column's background (the production panel draws on top of it).
     skin_.panel({panelX_, 0, float(outW_) - panelX_, float(outH_)});
@@ -92,7 +93,17 @@ void CommandPanel::drawBlock(const game::World& w, int side, int cursorMode, boo
         const bool lit = (b == kRepair && cursorMode == 2) || (b == kSell && cursorMode == 3) || (b == kUpgrade && upgradeLit) ||
                          (b == kStarport && starportLit);
         const State s = !on ? State::Disabled : pressed_ == b ? State::Pressed : lit ? State::Lit : hot == b ? State::Hot : State::Normal;
-        skin_.button(buttonRect(b), kDefs[b].icon, s, *kLabels[b] ? tr(kLabels[b]) : "");
+        const SDL_FRect rc = buttonRect(b);
+        skin_.button(rc, kDefs[b].icon, s, *kLabels[b] ? tr(kLabels[b]) : "");
+        if (kDefs[b].key != KeyAction::None) {
+            const SDL_Scancode sc = platform::actionScancode(kDefs[b].key, keys);
+            if (sc != SDL_SCANCODE_UNKNOWN) {
+                const char* key = SDL_GetScancodeName(sc);
+                const float scale = skin_.ts() * 0.88f;
+                skin_.label(key, rc.x + rc.w - skin_.px(2) - skin_.textW(key, scale, true),
+                            rc.y + rc.h - skin_.px(2) - skin_.textH(scale), UiSkin::kSand, scale, true);
+            }
+        }
     }
     // Upgrade reminder (Settings::upgradeReminder; the original only shows the button): the whole UPGRADE button
     // breathes softly in the accent colour while an upgrade can be started; still while one runs or the list is open.

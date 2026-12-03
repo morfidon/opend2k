@@ -4682,7 +4682,7 @@ void Session::renderFrame(Ui& ui) {
         return;
     }
     command_->setUpgradePulse(upgradePulse());
-    command_->drawBlock(world, playerSide_, cursorMode_, sidebar_->upgradesShown(), sidebar_->starportShown(), mouseX_,
+    command_->drawBlock(world, playerSide_, cursorMode_, sidebar_->upgradesShown(), sidebar_->starportShown(), keyContext(), mouseX_,
                         mouseY_);
     // The radar follows the original's rule (outpost and power >= 100 %, World::radarActive);
     // off: a "radar offline" screen fading in over 64 frames (the original fades its house logo

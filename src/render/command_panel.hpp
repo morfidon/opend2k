@@ -11,6 +11,7 @@
 // Drawing only reads the World; clicks become CommandActions for the session.
 
 #include "game/world.hpp"
+#include "platform/keybindings.hpp"
 #include "render/ui_skin.hpp"
 
 #include <string>
@@ -36,7 +37,7 @@ public:
     // cursorMode: the session's click mode (2 repair, 3 sell) shows its button active.
     // upgradeLit / starportLit: the production panel shows that section.
     // mouseX / mouseY: hover.
-    void drawBlock(const game::World& w, int side, int cursorMode, bool upgradeLit, bool starportLit, float mouseX = -1,
+    void drawBlock(const game::World& w, int side, int cursorMode, bool upgradeLit, bool starportLit, platform::KeyContext keys, float mouseX = -1,
                    float mouseY = -1);
     // Upgrade reminder: 0..1 = the glow of the UPGRADE button this frame (shown only while an upgrade can start);
     // negative = off (Settings::upgradeReminder). Presentation only.
