@@ -2,6 +2,7 @@
 
 #include "render/side_colour.hpp"
 #include "render/sidebar.hpp"
+#include "render/ui_text.hpp"
 #include "formats/language.hpp"
 #include "render/build_icons.hpp"
 
@@ -822,7 +823,41 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
                 const auto& o = list[std::size_t(slot)];
                 const int lvl = std::clamp(int(w.sides()[side].upgrades[std::size_t(o.group)]), 0, 2);
                 const int price = std::size_t(slot) < upgradable ? int(T.buildings[o.type].costUpgrade[lvl]) : 0;
-                show(buildingName(o.type), price, ax, ay, (slot & 1) ? rx : lx, yellow);
+                const auto unlocks = w.upgradeUnlocks(side, o.group);
+                if (unlocks.units.empty() && unlocks.buildings.empty()) {
+                    show(buildingName(o.type), price, ax, ay, (slot & 1) ? rx : lx, yellow);
+                } else {
+                    struct Row { int frame; std::string name; };
+                    std::vector<Row> rows;
+                    for (int type : unlocks.units)
+                        rows.push_back({assets_.templates.firstUnitIconFrame + type, unitName(type)});
+                    for (int type : unlocks.buildings)
+                        rows.push_back({assets_.templates.firstBuildingIconFrame + type, buildingName(type)});
+                    const auto title = buildingName(o.type) + (price > 0 ? "  $" + std::to_string(price) : "");
+                    const auto heading = formats::lang::toCodepage(tr("Unlocks"), formats::lang::activeCodepage());
+                    const int fontH = assets_.fontCol ? assets_.fontCol->height : 12;
+                    const int rowH = std::max(16, fontH + 2), imageW = 18;
+                    const int perCol = std::max(1, (gh_ - 2 * fontH - 12) / rowH);
+                    int colW = 0;
+                    for (const auto& row : rows) colW = std::max(colW, imageW + 4 + textWidth(row.name));
+                    const int cols = (int(rows.size()) + perCol - 1) / perCol;
+                    const int width = 8 + std::max({textWidth(title), textWidth(heading), cols * colW});
+                    const int height = 8 + 2 * fontH + rowH * std::min(int(rows.size()), perCol);
+                    const int x = std::max(0, lx - width - 2), y = std::max(0, std::min(ay, gh_ - height));
+                    fill(x, y, width, height, {0, 0, 0, 255});
+                    frameRect(x, y, x + width - 1, y + height - 1, yellow);
+                    drawText(title, x + 3, y + 2, &yellow);
+                    drawText(heading, x + 3, y + 3 + fontH, &grey);
+                    for (int i = 0; i < int(rows.size()); ++i) {
+                        const int left = x + 3 + (i / perCol) * colW;
+                        const int top = y + 5 + 2 * fontH + (i % perCol) * rowH;
+                        const Tex& art = icon(rows[i].frame, w.sides()[side].house, false);
+                        const SDL_FRect dst{float(left), float(top), float(imageW), 14.f};
+                        if (art.t) SDL_RenderTexture(r_, art.t, nullptr, &dst);
+                        drawText(rows[i].name, left + imageW + 2, top + (rowH - fontH) / 2, &yellow);
+                    }
+                    shown = true;
+                }
             }
         } else if (gx < lx + kIconW) {
             const auto list = w.buildableBuildings(side);

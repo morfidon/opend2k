@@ -296,7 +296,7 @@ Session::Session(SDL_Renderer* r, std::unique_ptr<GameData> data, Settings& sett
     if (cfg_.sidebarPage == "starport") {
         if (classic_) classic_->showStarportPage();
         sidebar_->showStarport(true);
-    } else if (cfg_.sidebarPage == "upgrade") {
+    } else if (page("upgrade")) {
         if (classic_) classic_->showUpgradePage();
         sidebar_->showUpgrades(true);
     } else if (cfg_.sidebarPage == "select-building" || cfg_.sidebarPage == "select-buildings") {
