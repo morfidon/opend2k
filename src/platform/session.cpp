@@ -4777,6 +4777,7 @@ void Session::renderFrame(Ui& ui) {
                 } else if (const auto* b = world.buildingAt(tx, ty, side, index)) {
                     lines.push_back({sidebar_->buildingName(world, b->type), render::UiSkin::kGold});
                     health(b->health, world.buildingTemplate(*b).hitPoints);
+                    render::appendBuildingStats(lines, world, b->type);
                     if (side == playerSide_ && b->selected && world.canSetPrimary(*b))
                         hint(KeyAction::SetPrimary, "Make primary");
                 } else if (placingType_ < 0 && !u && (SDL_GetModState() & SDL_KMOD_SHIFT) && anyUnitSelected()) {

@@ -1542,6 +1542,7 @@ void testUpgradeUnlocks() {
     w->addBuilding(0, kYard, 2, 2, true);
     w->addBuilding(0, kHeavy, 10, 10, true);
     const auto hash = worldSyncHash(*w);
+    CHECK(w->buildingUnlocks(0, kHeavy).units.empty());  // a second factory does not grant its upgrade
     const auto first = w->upgradeUnlocks(0, kGrpHeavy);
     CHECK(first.units == std::vector<int>{kTank});
     CHECK(first.buildings == std::vector<int>{kWind});
@@ -1561,6 +1562,10 @@ void testUnitProduction() {
     s.cash = 5000;
     w->addBuilding(0, kYard, 2, 2, true);
     w->addBuilding(0, kWind, 6, 2, true);
+    const auto hashBeforeHover = worldSyncHash(*w);
+    const auto preview = w->buildingUnlocks(0, kHeavy);
+    CHECK(std::find(preview.units.begin(), preview.units.end(), kTank) != preview.units.end());
+    CHECK(worldSyncHash(*w) == hashBeforeHover);
     const int fi = w->addBuilding(0, kHeavy, 10, 10, true);
     const auto opts = w->buildableUnits(0);
     CHECK(std::any_of(opts.begin(), opts.end(), [](const BuildOption& o) { return o.type == kTank && o.cost == 700; }));

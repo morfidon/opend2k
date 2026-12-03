@@ -1157,6 +1157,7 @@ public:
     // Sidebar contents right now (CSide icon lists, in sidebar order).
     std::vector<BuildOption> buildableBuildings(int side) const;
     std::vector<BuildOption> buildableUnits(int side) const;
+    UpgradeUnlocks buildingUnlocks(int side, int type) const;
     UpgradeUnlocks upgradeUnlocks(int side, int group) const;
     std::vector<BuildOption> upgradableBuildings(int side) const;  // CanSideUpgradeBuildingGroup
     // Queue state. Units have one slot per factory kind (10 slots); unitQueueFor finds the slot
@@ -1659,7 +1660,8 @@ private:
     void cancelAttackMove(int side, int unitIndex);
     void updateAttackMoves();  // before ModelUpdate: engage / resume / guard at the destination
     bool attackMoveAcquire(Unit& u, AttackMove& r);
-    void collectBuildIcons(int side, Side& result) const;
+    void collectBuildIcons(int side, Side& result, int extraBuilding = -1) const;
+    UpgradeUnlocks previewUnlocks(int side, int upgradeGroup, int extraBuilding) const;
     void applyBuildOverrides(int side, Side& result) const;        // end of updateIcons
     bool cheatProductionNoFactory(int side, ProductionSlot& q);  // allowed unit without a factory
     bool cheatDeliveryTarget(int side, int& x, int& y) const;

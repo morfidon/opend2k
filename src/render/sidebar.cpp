@@ -577,18 +577,15 @@ std::string Sidebar::buildingName(const game::World& w, int type) const {
     return formats::lang::toUtf8(buildingDisplayName(w, strings_, type), formats::lang::activeCodepage());
 }
 
-void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type, bool includeMaxHp) {
-    const auto& templates = world.rules().templates->bin;
-    const auto& unit = templates.units[type];
+static void appendWeaponStats(std::vector<UiSkin::TipLine>& lines, const formats::TemplatesBin& templates,
+                              int primary, int secondary, bool showUnarmed) {
     const auto add = [&](std::string value) { lines.push_back({std::move(value), UiSkin::kSand}); };
-    if (includeMaxHp) add(trf("Max HP: %u", unit.hitPoints));
-    add(trf("Sight: %d tiles", int(unit.sightRadius)));
     const auto valid = [&](int id) { return id >= 0 && id < templates.weaponCount && id < formats::kMaxWeapons; };
-    if (!valid(unit.primaryWeapon)) {
-        add(tr("No standard weapon"));
+    if (!valid(primary)) {
+        if (showUnarmed) add(tr("No standard weapon"));
         return;
     }
-    const bool two = valid(unit.secondaryWeapon) && unit.secondaryWeapon != unit.primaryWeapon;
+    const bool two = valid(secondary) && secondary != primary;
     const auto weaponLine = [&](int id, const char* label) {
         const auto& weapon = templates.weapons[id];
         std::string line = two ? std::string(tr(label)) + "  " : "";
@@ -597,14 +594,41 @@ void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& wor
         if (weapon.antiAircraft) line += "   " + std::string(tr("Anti-air"));
         add(line);
     };
-    weaponLine(unit.primaryWeapon, "Primary");
-    if (two) weaponLine(unit.secondaryWeapon, "Secondary");
+    weaponLine(primary, "Primary");
+    if (two) weaponLine(secondary, "Secondary");
+}
+
+void appendBuildingStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type) {
+    const auto& templates = world.rules().templates->bin;
+    const auto& building = templates.buildings[type];
+    if (building.specialBehavior == game::building_behaviour::kOutpost)
+        lines.push_back({tr("Enables radar at 100% power or more"), UiSkin::kSand});
+    appendWeaponStats(lines, templates, building.primaryWeapon, building.secondaryWeapon, false);
+}
+
+void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type, bool includeMaxHp) {
+    const auto& templates = world.rules().templates->bin;
+    const auto& unit = templates.units[type];
+    const auto add = [&](std::string value) { lines.push_back({std::move(value), UiSkin::kSand}); };
+    if (includeMaxHp) add(trf("Max HP: %u", unit.hitPoints));
+    add(trf("Sight: %d tiles", int(unit.sightRadius)));
+    appendWeaponStats(lines, templates, unit.primaryWeapon, unit.secondaryWeapon, true);
 }
 
 void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, float maxX, float maxY) {
     if (!contains(x, y)) return;
     const Colour gold = UiSkin::kGold, hint{170, 155, 125, 255}, good = UiSkin::kGood;
     std::vector<UiSkin::TipLine> lines;
+    const auto& templates = *w.rules().templates;
+    auto showUnlocks = [&](const game::UpgradeUnlocks& unlocks) {
+        if (unlocks.units.empty() && unlocks.buildings.empty()) return;
+        lines.push_back({tr("Unlocks"), good});
+        const int house = w.sides()[side].house;
+        for (int t : unlocks.units)
+            lines.push_back({unitName(w, t), good, sprites_.get(templates.firstUnitIconFrame + t, house)});
+        for (int t : unlocks.buildings)
+            lines.push_back({buildingName(w, t), good, sprites_.get(templates.firstBuildingIconFrame + t, house)});
+    };
     for (int i = 0; i < 4 && lines.empty(); ++i) {
         if (!inRect(tabRc_[i], x, y)) continue;
         const int n = int(items(Tab(i), w, side).size());
@@ -644,9 +668,7 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             if (unlocks.buildings.empty() && unlocks.units.empty()) {
                 lines.push_back({tr("No new production options right now"), hint});
             } else {
-                lines.push_back({tr("Unlocks"), good});
-                for (int t : unlocks.units) lines.push_back({unitName(w, t), good});
-                for (int t : unlocks.buildings) lines.push_back({buildingName(w, t), good});
+                showUnlocks(unlocks);
             }
             if (uq.active && uq.type == it.type) {
                 lines.push_back({uq.onHold ? tr("On hold") : trf("Upgrading %d%%", int(uq.fraction * 100)), good});
@@ -674,7 +696,19 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             const game::QueueState q = w.buildingQueue(side);
             lines.push_back({buildingName(w, it.type), gold});
             lines.push_back({"$" + std::to_string(it.cost), gold});
-            const int power = w.rules().templates->bin.buildings[it.type].powerConsumption;
+            const auto& building = templates.bin.buildings[it.type];
+            appendBuildingStats(lines, w, it.type);
+            showUnlocks(w.buildingUnlocks(side, it.type));
+            bool listedFactory = false;
+            const auto& owner = w.sides()[side];
+            for (int t : owner.unitIcons) {
+                const auto& unit = templates.bin.units[t];
+                if (unit.prereq1BuildingGroup != building.buildingGroup || !(unit.prereq1OwnerHouse & building.ownerHouse)) continue;
+                if (!listedFactory) lines.push_back({tr("Produces"), good});
+                listedFactory = true;
+                lines.push_back({unitName(w, t), good, sprites_.get(templates.firstUnitIconFrame + t, owner.house)});
+            }
+            const int power = building.powerConsumption;
             const auto eco = w.economy(side);
             const auto after = eco.powerPercentAfter(power);
             lines.push_back({trf("Power after construction: %u%% -> %u%%", eco.powerPercent, after), after < 100 ? UiSkin::kBad : good});

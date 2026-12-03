@@ -851,10 +851,14 @@ void UiSkin::clock(const Sprite* bright, const Sprite* grey, const SDL_FRect& ds
 void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mouseY, float maxX, float maxY) {
     if (lines.empty()) return;
     const float pad = px(5), lh = lineH() + px(2);
-    float w = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) w = std::max(w, textW(lines[i].text, 0, i == 0));
+    const float iconH = std::max(lh, std::min(px(21), (maxY - 2 * pad - 4) / float(lines.size())));
+    const float iconW = iconH * 60 / 47;
+    float w = 0, h = 2 * pad - px(2);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        w = std::max(w, textW(lines[i].text, 0, i == 0) + (lines[i].icon ? iconW + pad : 0));
+        h += lines[i].icon ? iconH : lh;
+    }
     w += 2 * pad;
-    const float h = lines.size() * lh + 2 * pad - px(2);
     // Left of the mouse (the panels are at the right / bottom), slightly below it; on screen.
     float x = std::max(2.0f, std::min(mouseX - w - px(10), maxX - w - 2));
     float y = mouseY + px(12);
@@ -868,8 +872,14 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
     fill({box.x + one, box.y + one, box.w - 2 * one, one}, Colour{255, 240, 210, 40});
     float ty = box.y + pad;
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        label(lines[i].text, box.x + pad, ty, lines[i].colour, 0, i == 0);
-        ty += lh;
+        float tx = box.x + pad;
+        if (lines[i].icon) {
+            sprite(lines[i].icon, {tx, ty, iconW, iconH - 1});
+            tx += iconW + pad;
+        }
+        const float rowH = lines[i].icon ? iconH : lh;
+        label(lines[i].text, tx, ty + (rowH - lh) / 2, lines[i].colour, 0, i == 0);
+        ty += rowH;
     }
 }
 

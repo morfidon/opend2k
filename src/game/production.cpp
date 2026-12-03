@@ -202,18 +202,20 @@ void World::updateIcons(int side) {
 
 // Read the actual buildings from the world. The destination contains only the production
 // state needed here, so a preview can advance an upgrade without changing the simulation.
-void World::collectBuildIcons(int side, Side& s) const {
+void World::collectBuildIcons(int side, Side& s, int extraBuilding) const {
     const auto& T = rules_.templates->bin;
     const Side& owner = sides_[side];
     s.buildingIcons.clear();  // FUN_0046c640
     s.unitIcons.clear();
     std::array<std::uint8_t, formats::kMaxBuildingTypes> houses{};  // owner-house mask per existing group
     bool conyard = false;
-    for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i)) {
-        const auto& t = buildingTemplate(owner.buildings[i]);
+    auto includeBuilding = [&](const formats::BuildingTemplate& t) {
         if (t.techLevelBuild == 9) conyard = true;
         houses[t.buildingGroup % formats::kMaxBuildingTypes] |= t.ownerHouse;
-    }
+    };
+    for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i))
+        includeBuilding(buildingTemplate(owner.buildings[i]));
+    if (extraBuilding >= 0) includeBuilding(T.buildings[extraBuilding]);
     // (Map rule buildingsAlwaysNeedPrerequisites: the flags are rebuilt every time, not sticky.)
     if (!conyard || rulesExt().buildingsAlwaysNeedPrerequisites) s.buildable.fill(0);
     const std::uint8_t tech = static_cast<std::uint8_t>(s.techLevel);
@@ -278,15 +280,24 @@ void World::collectBuildIcons(int side, Side& s) const {
 
 UpgradeUnlocks World::upgradeUnlocks(int side, int group) const {
     if (side < 0 || side >= kMaxSides || group < 0 || group >= formats::kMaxBuildingTypes) return {};
+    if (sides_[side].upgrades[group] >= 3) return {};
+    return previewUnlocks(side, group, -1);
+}
+
+UpgradeUnlocks World::buildingUnlocks(int side, int type) const {
+    if (side < 0 || side >= kMaxSides || type < 0 || type >= rules_.templates->bin.buildingCount) return {};
+    return previewUnlocks(side, -1, type);
+}
+
+UpgradeUnlocks World::previewUnlocks(int side, int upgradeGroup, int extraBuilding) const {
     const Side& owner = sides_[side];
-    if (owner.upgrades[group] >= 3) return {};
     Side preview;
     preview.house = owner.house;
     preview.techLevel = owner.techLevel;
     preview.buildable = owner.buildable;
     preview.upgrades = owner.upgrades;
-    ++preview.upgrades[group];
-    collectBuildIcons(side, preview);
+    if (upgradeGroup >= 0) ++preview.upgrades[upgradeGroup];
+    collectBuildIcons(side, preview, extraBuilding);
     auto removeAvailable = [](auto& icons, const auto& current) {
         std::erase_if(icons, [&](int t) { return std::find(current.begin(), current.end(), t) != current.end(); });
     };

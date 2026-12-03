@@ -66,3 +66,5 @@
 {"Anti-air", "Antiaérien", "Flugabwehr", "Antiaérea", "ПВО"},
 {"No standard weapon", "Sans arme standard", "Keine Standardwaffe", "Sin arma estándar", "Без штатного оружия"},
 {"Power after construction: %u%% -> %u%%", "Énergie après construction : %u%% -> %u%%", "Strom nach dem Bau: %u%% -> %u%%", "Energía tras construir: %u%% -> %u%%", "Энергия после постройки: %u%% -> %u%%"},
+{"Enables radar at 100% power or more", "Active le radar dès 100 % d’énergie", "Aktiviert Radar ab 100 % Strom", "Activa el radar con un 100 % de energía o más", "Включает радар при энергии от 100%"},
+{"Produces", "Produit", "Produziert", "Produce", "Производит"},
