@@ -1,6 +1,8 @@
 #include "render/classic_sidebar.hpp"
 
 #include "render/side_colour.hpp"
+#include "render/sidebar.hpp"
+#include "formats/language.hpp"
 #include "render/build_icons.hpp"
 
 #include <algorithm>
@@ -747,6 +749,29 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
         drawTooltipBox(name, price, x0, y0, limitX, gh_, c);
         shown = true;
     };
+    auto showUnit = [&](int type, std::string title, int price, bool maxHp, int x, int y, int limitX) {
+        std::vector<UiSkin::TipLine> stats;
+        appendUnitStats(stats, w, type, maxHp);
+        if (price > 0) title += "  $" + std::to_string(price);
+        int width = textWidth(title);
+        for (auto& line : stats) {
+            line.text = formats::lang::toCodepage(line.text, formats::lang::activeCodepage());
+            width = std::max(width, textWidth(line.text));
+        }
+        width += 6;
+        const int lineHeight = (assets_.fontCol ? assets_.fontCol->height : 12) + 1;
+        const int height = (1 + int(stats.size())) * lineHeight + 3;
+        x = std::max(0, std::min(x, limitX - width));
+        y = std::max(0, std::min(y, gh_ - height));
+        fill(x, y, width, height, {0, 0, 0, 255});
+        frameRect(x, y, x + width, y + height, yellow);
+        drawText(title, x + 3, y + 1, &yellow);
+        for (const auto& line : stats) {
+            y += lineHeight;
+            drawText(line.text, x + 3, y + 1, &grey);
+        }
+        shown = true;
+    };
     const int bfW = gw_ - kSidebarW;
     const int lx = kPanelLeftX + dx_, rx = kPanelRightX + dx_;
     const int stripH = kIconH * iconCount_;
@@ -764,7 +789,7 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
                 } else if (const game::Unit* u = w.unitAt(wx, wy - kOptionsBarH, s, idx)) {
                     const std::uint8_t d = w.diplomacy(side, s);
                     const auto hp = "  " + std::to_string(u->health) + "/" + std::to_string(T.units[u->type].hitPoints);
-                    if (d == 0) show(unitName(u->type) + hp, -1, ax, ay, bfW, yellow);
+                    if (d == 0) showUnit(u->type, unitName(u->type) + hp, -1, false, ax, ay, bfW);
                     else if (!(u->flags & game::unit_flags::kCloaked))
                         show(text(d == 2 ? "NeutralUnit" : "EnemyUnit") + hp, -1, ax, ay, bfW, yellow);
                 } else if (const game::Building* b = w.buildingAt(tx, ty, s, idx)) {
@@ -784,7 +809,7 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
             const auto list = w.starportUnits(side);
             if (slot < int(list.size()) && list[std::size_t(slot)].type >= 0) {
                 const auto& item = list[std::size_t(slot)];
-                show(unitName(item.type) + "  x" + std::to_string(item.stock), item.price, ax, ay, (slot & 1) ? rx : lx, yellow);
+                showUnit(item.type, unitName(item.type) + "  x" + std::to_string(item.stock), item.price, true, ax, ay, (slot & 1) ? rx : lx);
             }
         } else if (page_ == Page::Upgrade) {
             const int slot = std::min(std::min(col, 1) + row * 2, 7);
@@ -808,7 +833,7 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
             const auto list = w.buildableUnits(side);
             const int idx = scroll_[1] + row;
             if (idx >= 0 && idx < int(list.size()))
-                show(unitName(list[std::size_t(idx)].type), list[std::size_t(idx)].cost, ax, ay, rx, yellow);
+                showUnit(list[std::size_t(idx)].type, unitName(list[std::size_t(idx)].type), list[std::size_t(idx)].cost, true, ax, ay, rx);
         }
     } else if (rested && tipRest_ >= 0x12) {
         // HandleSidebarButton(n, 0): only buttons in state 1 (shown, not pressed).

@@ -4754,6 +4754,7 @@ void Session::renderFrame(Ui& ui) {
                 if (u && !(u->flags & game::unit_flags::kExcluded)) {
                     lines.push_back({sidebar_->unitName(world, u->type), render::UiSkin::kGold});
                     health(u->health, world.unitTemplate(*u).hitPoints);
+                    render::appendUnitStats(lines, world, u->type, false);
                     if (side == playerSide_ && u->selected) {
                         const int behavior = world.unitTemplate(*u).specialBehavior;
                         if (world.canDeploy(side, index)) {

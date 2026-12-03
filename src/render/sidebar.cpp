@@ -574,6 +574,30 @@ std::string Sidebar::buildingName(const game::World& w, int type) const {
     return formats::lang::toUtf8(buildingDisplayName(w, strings_, type), formats::lang::activeCodepage());
 }
 
+void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type, bool includeMaxHp) {
+    const auto& templates = world.rules().templates->bin;
+    const auto& unit = templates.units[type];
+    const auto add = [&](std::string value) { lines.push_back({std::move(value), UiSkin::kSand}); };
+    if (includeMaxHp) add(trf("Max HP: %u", unit.hitPoints));
+    add(trf("Sight: %d tiles", int(unit.sightRadius)));
+    const auto valid = [&](int id) { return id >= 0 && id < templates.weaponCount && id < formats::kMaxWeapons; };
+    if (!valid(unit.primaryWeapon)) {
+        add(tr("No standard weapon"));
+        return;
+    }
+    const bool two = valid(unit.secondaryWeapon) && unit.secondaryWeapon != unit.primaryWeapon;
+    const auto weaponLine = [&](int id, const char* label) {
+        const auto& weapon = templates.weapons[id];
+        std::string line = two ? std::string(tr(label)) + "  " : "";
+        line += trf("Range: %g tiles", weapon.range / 32.0);
+        line += "   " + trf("Base damage: %u", weapon.damage);
+        if (weapon.antiAircraft) line += "   " + std::string(tr("Anti-air"));
+        add(line);
+    };
+    weaponLine(unit.primaryWeapon, "Primary");
+    if (two) weaponLine(unit.secondaryWeapon, "Secondary");
+}
+
 void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, float maxX, float maxY) {
     if (!contains(x, y)) return;
     const Colour gold = UiSkin::kGold, hint{170, 155, 125, 255}, good = UiSkin::kGood;
@@ -633,6 +657,7 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         }
         case Item::Port:
             lines.push_back({unitName(w, it.type), gold});
+            appendUnitStats(lines, w, it.type, true);
             lines.push_back({"$" + std::to_string(it.cost) + "   " + trf("%d in stock", it.stock), gold});
             lines.push_back({trf("Reserved: %d / 5   Cargo: %d / 6", it.ordered, w.starportPickedTotal(side)), hint});
             if (w.starportBusy(side)) lines.push_back({tr("FRIGATE ON ITS WAY"), hint});
@@ -659,6 +684,7 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         case Item::Unit: {
             const int beh = w.rules().templates->bin.units[it.type].specialBehavior;
             lines.push_back({unitName(w, it.type), gold});
+            appendUnitStats(lines, w, it.type, true);
             if (specialBuildUnit(beh)) {
                 const bool ready = w.unitQueueFor(side, it.type).ready;
                 lines.push_back({ready ? tr("Ready - left click to launch") : tr("Charging (palace / airstrike)"), ready ? good : hint});

@@ -38,6 +38,8 @@ struct SidebarAction {
 std::string unitDisplayName(const game::World& w, const formats::StringTable* strings, int type);
 std::string buildingDisplayName(const game::World& w, const formats::StringTable* strings, int type);
 
+void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type, bool includeMaxHp);
+
 class Sidebar {
 public:
     Sidebar(UiSkin& skin, SpriteCache& sprites) : skin_(skin), sprites_(sprites) {}

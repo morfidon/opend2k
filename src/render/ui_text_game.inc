@@ -56,3 +56,12 @@
 {"Tablet", "Tablette", "Tablet", "Tableta", "Планшет"},
 {"Tiny", "Minuscule", "Winzig", "Diminuto", "Крошечный"},
 {"Small", "Petit", "Klein", "Pequeño", "Маленький"},
+
+{"Max HP: %u", "PV max. : %u", "Max. TP: %u", "PV máximos: %u", "Макс. ОЗ: %u"},
+{"Sight: %d tiles", "Vision : %d cases", "Sicht: %d Felder", "Visión: %d casillas", "Обзор в клетках: %d"},
+{"Range: %g tiles", "Portée : %g cases", "Reichweite: %g Felder", "Alcance: %g casillas", "Дальность в клетках: %g"},
+{"Base damage: %u", "Dégâts de base : %u", "Grundschaden: %u", "Daño base: %u", "Базовый урон: %u"},
+{"Primary", "Arme principale", "Primärwaffe", "Principal", "Основное"},
+{"Secondary", "Arme secondaire", "Sekundärwaffe", "Secundaria", "Дополнительное"},
+{"Anti-air", "Antiaérien", "Flugabwehr", "Antiaérea", "ПВО"},
+{"No standard weapon", "Sans arme standard", "Keine Standardwaffe", "Sin arma estándar", "Без штатного оружия"},
