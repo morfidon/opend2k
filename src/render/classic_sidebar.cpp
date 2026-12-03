@@ -765,9 +765,7 @@ void ClassicSidebar::drawTooltip(const game::World& w, int side, float camX, flo
                     else if (!(u->flags & game::unit_flags::kCloaked))
                         show(text(d == 2 ? "NeutralUnit" : "EnemyUnit"), -1, ax, ay, bfW, yellow);
                 } else if (const game::Building* b = w.buildingAt(tx, ty, s, idx)) {
-                    const std::uint8_t d = w.diplomacy(side, s);
-                    if (d == 0) show(buildingName(b->type), -1, ax, ay, bfW, yellow);
-                    else show(text(d == 2 ? "NeutralStructure" : "EnemyStructure"), -1, ax, ay, bfW, yellow);
+                    show(buildingName(b->type), -1, ax, ay, bfW, yellow);
                 } else if (assets_.tileAtr) {
                     const unsigned tile = w.cell(tx, ty).tile;
                     if (tile < unsigned(formats::kTileAtrEntries))

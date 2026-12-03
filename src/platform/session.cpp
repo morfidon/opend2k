@@ -4702,6 +4702,17 @@ void Session::renderFrame(Ui& ui) {
             sidebar_->drawTooltip(mouseX_, mouseY_, world, playerSide_, float(outW_), float(outH_));
         } else if (auto tip = command_->tooltipAt(mouseX_, mouseY_, world, playerSide_); !tip.empty()) {
             skin_->tooltip(tip, mouseX_, mouseY_, float(outW_), float(outH_));
+        } else if (!touchInput_ && !leftDown_ && !dragging_ && !middleDrag_ && !touchPlacing() && cursorMode_ == 0 &&
+                   mouseX_ >= 0 && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
+            float wx, wy;
+            screenToWorld(mouseX_, mouseY_, wx, wy);
+            const int tx = int(std::floor(wx / 32)), ty = int(std::floor(wy / 32));
+            int side, index;
+            if (world.inBounds(tx, ty) && (!mapRenderer_->showShroud || (world.shroudOf(world.viewSide(), tx, ty) & 0xF) != 1)) {
+                if (const auto* b = world.buildingAt(tx, ty, side, index))
+                    skin_->tooltip({{sidebar_->buildingName(world, b->type), render::UiSkin::kGold}}, mouseX_, mouseY_,
+                                   float(viewW_), float(viewH_));
+            }
         }
     }
 
