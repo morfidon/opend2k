@@ -2866,6 +2866,12 @@ void Session::handleEvent(const SDL_Event& ev) {
             minimapDrag_ = false;
             const bool plainClick = !(std::abs(e.button.x - leftX_) >= 4 && std::abs(e.button.y - leftY_) >= 4);
             if (leftDown_ && !(plainClick && beyondMap(e.button.x, e.button.y))) {  // (a click beyond the map does nothing)
+                if (plainClick && ev.button.clicks == 2 && !attackMoveActive() &&
+                    !(SDL_GetModState() & (SDL_KMOD_SHIFT | SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) &&
+                    selectVisibleUnitsOfTypeAt(ev.button.x, ev.button.y)) {
+                    leftDown_ = false;
+                    break;
+                }
                 refreshBoxAnchor();
                 const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
                 if (originalControls()) {
@@ -3280,7 +3286,7 @@ bool Session::touchTapNothing(float x, float y) {
     return true;
 }
 
-bool Session::touchSelectType(float x, float y) {
+bool Session::selectVisibleUnitsOfTypeAt(float x, float y) {
     if (myEndState() != game::GameEnd::None || cursorMode_ != 0 || touchPlacing()) return false;
     if (!toBattlefield(x, y)) return false;
     float fx = 0, fy = 0;

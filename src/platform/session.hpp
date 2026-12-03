@@ -230,8 +230,8 @@ public:
     // A tap that would do nothing (no own unit selected, nothing under it, no click mode):
     // deselects (also another side's object being viewed) and returns true.
     bool touchTapNothing(float x, float y);
-    // Double tap on an own unit: every own unit of that type on screen; false if no own unit.
-    bool touchSelectType(float x, float y);
+    // Double-click or double tap on an own unit: every own unit of that type on screen; false if no own unit.
+    bool selectVisibleUnitsOfTypeAt(float x, float y);
     enum class TouchCommand { Stop, Deploy, Guard, Menu, Deselect, TacticalPause };
     void touchCommand(TouchCommand c);
     void touchGroup(int grp, bool assign) { controlGroup(grp, assign); }

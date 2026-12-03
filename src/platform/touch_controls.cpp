@@ -106,7 +106,7 @@ void TouchControls::tap(Session& s, Ui& ui, float x, float y, Uint64 now) {
     lastTapX_ = x;
     lastTapY_ = y;
     if (zone == Session::TouchZone::Battlefield) {
-        if (dbl && s.touchSelectType(x, y)) {
+        if (dbl && s.selectVisibleUnitsOfTypeAt(x, y)) {
             hideMouse(s, ui);
             return;
         }
