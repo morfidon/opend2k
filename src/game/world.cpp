@@ -402,6 +402,13 @@ SmartOrder World::smartOrder(int side, int px, int py, bool forceAttack, bool fo
     auto alive = [](const Unit& u) { return u.state != UnitState::Dead; };
     const std::uint32_t cf = cell(tx, ty).flags;
 
+    if (outsideSight(side, tx, ty)) {
+        if (!anyUnits) return SmartOrder::None;
+        forSelected(alive, [&](int i) { orderMove(side, i, tx, ty); });
+        respond(1);
+        return SmartOrder::Move;
+    }
+
     // Unit under the cursor: skip cloaked ones when another side's units are on the cell; a
     // cloaked non-allied unit counts as no unit.
     const bool skipCloaked = static_cast<int>(cf & kOwnerMask) != side && (cf & kAnyUnit) != 0;

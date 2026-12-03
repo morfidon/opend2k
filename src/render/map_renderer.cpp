@@ -202,7 +202,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
     for (const auto& side : w.sides())
         for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
             const auto& u = side.units[i];
-            if (!u.alive || !(u.flags & 0x1000000) || (u.flags & 0x200000)) continue;
+            if (!u.alive || w.outsideSight(u.tileX(), u.tileY()) || !(u.flags & 0x1000000) || (u.flags & 0x200000)) continue;
             if (!templates_.bin.units[u.type].isInfantry) continue;
             drawUnit(w, u, cam);
             if (u.selected) {
@@ -216,7 +216,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
     // UpdateBuilding frees it 30 ticks later; neither blit pass checks the state.
     for (const auto& side : w.sides())
         for (int i = side.firstBuilding; i >= 0; i = side.nextObject(i))
-            if (side.buildings[i].alive) drawBuildingBase(w, side.buildings[i], cam);
+            if (side.buildings[i].alive && !w.outsideSight(side.buildings[i].tileX, side.buildings[i].tileY)) drawBuildingBase(w, side.buildings[i], cam);
     if (effects_) effects_->drawMarks(cam);  // shockwaves, scorch and rubble of destroyed buildings
     if (effects_ && !effects_->vehicleHulks().empty()) drawHulks(w, cam);  // charred vehicle hulks, under the units
 
@@ -249,7 +249,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
     for (const auto& side : w.sides()) {
         for (int bi = side.firstBuilding; bi >= 0; bi = side.nextObject(bi)) {
             const auto& b = side.buildings[bi];
-            if (!b.alive) continue;
+            if (!b.alive || w.outsideSight(b.tileX, b.tileY)) continue;
             const auto& t = templates_.bin.buildings[b.type];
             int key = b.tileY * 32 + t.artHeight;
             if (t.flags & 0x200000) key -= 32;  // BF_HAS_SKIRT
@@ -259,7 +259,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
             const auto& u = side.units[ui];
             // Ground units only: not flying/carried (0x140), not hidden (0x200000/0x1000000).
             // (A dying vehicle with a hulk is drawn as the hulk: drawHulks.)
-            if (u.alive && !(u.flags & 0x1000000) && !(u.flags & 0x200140) && !fxHideUnits() &&
+            if (u.alive && !w.outsideSight(u.tileX(), u.tileY()) && !(u.flags & 0x1000000) && !(u.flags & 0x200140) && !fxHideUnits() &&
                 !(effects_ && u.state == game::UnitState::Dead && effects_->hulkOwns(u.side, u.index)))
                 list.push_back({game::fixToPixel(u.posY - u.posZ), order++, nullptr, &u});
         }
@@ -685,9 +685,17 @@ void MapRenderer::drawShroud(const game::World& w, const Camera& cam, int viewW,
         for (int x = x0; x < x1; ++x) {
             const int s = w.cell(x, y).shroud;
             const int low = s & 0xF;
-            if (low == 0) continue;
+            if (low == 0 && !w.outsideSight(x, y)) continue;
             const SDL_FRect dst{edge(x, ox), edge(y, oy), edge(x + 1, ox) - edge(x, ox), edge(y + 1, oy) - edge(y, oy)};
-            if (low == 1) SDL_RenderFillRect(r_, &dst);
+            if (low == 0) {
+                SDL_BlendMode previous;
+                SDL_GetRenderDrawBlendMode(r_, &previous);
+                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(r_, 0, 0, 0, 128);
+                SDL_RenderFillRect(r_, &dst);
+                SDL_SetRenderDrawColor(r_, 0, 0, 0, 255);
+                SDL_SetRenderDrawBlendMode(r_, previous);
+            } else if (low == 1) SDL_RenderFillRect(r_, &dst);
             else if (SDL_Texture* t = shroudTexture(s)) SDL_RenderTexture(r_, t, nullptr, &dst);
         }
 }
@@ -698,7 +706,7 @@ void MapRenderer::drawExplosions(const game::World& w, const Camera& cam, bool h
     for (const auto& side : w.sides())
         for (int i = side.firstExplosion; i >= 0; i = side.nextObject(i)) {
             const auto& e = side.explosions[i];
-            if (!e.alive || (e.flags & (kHidden | kBlinkOff)) || e.flags & 0x800) continue;
+            if (!e.alive || w.outsideSight(game::fixToTile(e.posX), game::fixToTile(e.posY)) || (e.flags & (kHidden | kBlinkOff)) || e.flags & 0x800) continue;
             if ((game::fixToPixel(e.posZ) >= 20) != high) continue;
             if (e.type < 0 || e.type >= formats::kMaxExplosions) continue;
             // Modern effects draw their own explosions, muzzle flashes and smoke (Effects::replacesExplosion).
@@ -743,7 +751,7 @@ void MapRenderer::drawBullets(const game::World& w, const Camera& cam) {
     for (const auto& side : w.sides())
         for (int i = side.firstBullet; i >= 0; i = side.nextObject(i)) {
             const auto& b = side.bullets[i];
-            if (!b.alive || b.delay != 0 || b.type < 0 || b.type >= formats::kMaxWeapons) continue;
+            if (!b.alive || w.outsideSight(game::fixToTile(b.posX), game::fixToTile(b.posY)) || b.delay != 0 || b.type < 0 || b.type >= formats::kMaxWeapons) continue;
             // Modern effects draw their own projectiles (tracers, shells, rockets, the sonic beam
             // instead of the shot's lens; Effects::replacesBullet).
             if (effects_ && ((b.flags & kRangeLimited) || effects_->replacesBullet(b.type))) continue;
@@ -910,7 +918,7 @@ void MapRenderer::drawFlyers(const game::World& w, const Camera& cam, int pass) 
         for (const auto& side : w.sides())
             for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
                 const auto& u = side.units[i];
-                if (!u.alive || !(u.flags & 0x140) || (u.flags & 0x200000)) continue;
+                if (!u.alive || w.outsideSight(u.tileX(), u.tileY()) || !(u.flags & 0x140) || (u.flags & 0x200000)) continue;
                 const Sprite* sp = bodySprite(u.type, u.animFrame, u.facing, sideColour(w, side.id));
                 if (!sp) continue;
                 const float x = unitPx(u.posX), gy = unitPx(u.posY);
@@ -929,7 +937,7 @@ void MapRenderer::drawFlyers(const game::World& w, const Camera& cam, int pass) 
     for (const auto& side : w.sides())
         for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
             const auto& u = side.units[i];
-            if (!u.alive || !(u.flags & 0x40) || (u.flags & 0x200000)) continue;
+            if (!u.alive || w.outsideSight(u.tileX(), u.tileY()) || !(u.flags & 0x40) || (u.flags & 0x200000)) continue;
             if ((pass == 0) != (u.posZ < 0x140000)) continue;
             const Sprite* sp = bodySprite(u.type, u.animFrame, u.facing, sideColour(w, side.id));
             if (!sp) continue;
@@ -2448,7 +2456,7 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
     for (const auto& side : w.sides()) {
         for (int i = side.firstBuilding; i >= 0; i = side.nextObject(i)) {
             const auto& b = side.buildings[i];
-            if (!b.alive || b.state == 17 || (b.flags & 0x100000)) continue;
+            if (!b.alive || w.outsideSight(b.tileX, b.tileY) || b.state == 17 || (b.flags & 0x100000)) continue;
             const auto& t = templates_.bin.buildings[b.type];
             if (t.specialBehavior == game::building_behaviour::kConcrete || t.hitPoints == 0) continue;
             const float frac = std::clamp(float(b.health) / float(t.hitPoints), 0.f, 1.f);
@@ -2535,7 +2543,7 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
         if (healthBars != 2) continue;
         for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
             const auto& u = side.units[i];
-            if (!u.alive || u.selected || (u.flags & 0x1200100) || u.state == game::UnitState::Dead) continue;
+            if (!u.alive || w.outsideSight(u.tileX(), u.tileY()) || u.selected || (u.flags & 0x1200100) || u.state == game::UnitState::Dead) continue;
             if ((u.flags & 0x4) && u.side != playerSide) continue;  // cloaked enemies
             const auto& t = templates_.bin.units[u.type];
             if (t.hitPoints == 0) continue;

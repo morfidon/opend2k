@@ -49,6 +49,8 @@ void Minimap::rebuild(const game::World& w, int side, bool blank) {
             px[static_cast<std::size_t>(y) * w_ + x] =
                 (w.cell(x, y).shroud & 0xF) == 1 ? 0xFF000000u
                 : t < static_cast<int>(tileColour_.size()) ? tileColour_[t] : 0xFF000000u;
+            auto& colour = px[std::size_t(y) * w_ + x];
+            if (w.outsideSight(x, y)) colour = 0xFF000000u | ((colour & 0xFEFEFEu) >> 1);
         }
     auto sideColour = [&](int s) {
         int house = ::d2k::render::sideColour(w, s);
@@ -59,7 +61,7 @@ void Minimap::rebuild(const game::World& w, int side, bool blank) {
     for (int y = 0; y < h_; ++y)
         for (int x = 0; x < w_; ++x) {
             const auto& c = w.cell(x, y);
-            if ((c.shroud & 0xF) == 1 || !(c.flags & game::cell_flags::kBuilding)) continue;
+            if ((c.shroud & 0xF) == 1 || w.outsideSight(x, y) || !(c.flags & game::cell_flags::kBuilding)) continue;
             px[static_cast<std::size_t>(y) * w_ + x] = sideColour(int(c.flags & game::cell_flags::kOwnerMask));
         }
     // Units (FUN_00426000): only where the whole shroud byte is 0 (not the low nibble: a "clear"
@@ -71,7 +73,7 @@ void Minimap::rebuild(const game::World& w, int side, bool blank) {
         for (int i = sd.firstUnit; i != -1; i = sd.nextObject(i)) {
             const auto& u = sd.units[i];
             const int x = u.tileX(), y = u.tileY();
-            if (!u.alive || x < 0 || y < 0 || x >= w_ || y >= h_ || w.cell(x, y).shroud != 0) continue;
+            if (!u.alive || x < 0 || y < 0 || x >= w_ || y >= h_ || w.cell(x, y).shroud != 0 || w.outsideSight(x, y)) continue;
             if (s != side && (u.flags & game::unit_flags::kCloaked)) continue;
             const int beh = w.unitTemplate(u).specialBehavior;
             if (beh == game::behaviour::kSandworm) px[static_cast<std::size_t>(y) * w_ + x] = worm;

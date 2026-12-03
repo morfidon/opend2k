@@ -118,6 +118,8 @@ private:
     bool lightOn_ = true;
     bool fade_ = false;
     float pendingDt_ = 0;
+    std::vector<std::uint32_t> fogPixels_;
+    int fogViewer_ = -1;
     std::uint32_t lastTicks_ = 0;
 };
 

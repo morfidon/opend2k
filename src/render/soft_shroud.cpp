@@ -103,13 +103,26 @@ void SoftShroud::sync(const game::World& w) {
     const std::uint32_t ticks = w.gameTicks();
     const bool fresh = snap;
     snap = snap || ticks < kStartTicks || ticks < lastTicks_ || ticks - lastTicks_ > kJumpTicks;
+    const bool refreshFog = fresh || ticks != lastTicks_ || fogViewer_ != w.viewSide();
     lastTicks_ = ticks;
     const float dt = pendingDt_;
     pendingDt_ = 0;
     field_.update(bytes_.data(), sources_, dt, fade_, snap);
     const int tw = field_.width();
     const std::uint32_t* px = field_.pixels().data();
-    if (fresh) {  // a new texture: everything
+    if (w.dynamicFog()) {
+        if (!refreshFog && field_.dirty().empty()) return;
+        fogViewer_ = w.viewSide();
+        fogPixels_ = field_.pixels();
+        for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) {
+            if (!w.outsideSight(x, y)) continue;
+            for (int j = 0; j < kTexelsPerCell; ++j) {
+                auto* row = fogPixels_.data() + (y * kTexelsPerCell + j) * tw + x * kTexelsPerCell;
+                for (int i = 0; i < kTexelsPerCell; ++i) row[i] = std::max(row[i], 0x80000000u);
+            }
+        }
+        SDL_UpdateTexture(tex_, nullptr, fogPixels_.data(), tw * 4);
+    } else if (fresh) {  // a new texture: everything
         SDL_UpdateTexture(tex_, nullptr, px, tw * 4);
     } else {
         for (const ShroudField::Rect& d : field_.dirty()) {
@@ -131,7 +144,7 @@ void SoftShroud::sync(const game::World& w) {
 
 bool SoftShroud::anyDark(float x0, float y0, float x1, float y1) const {
     const int tw = cw_ * kTexelsPerCell, th = ch_ * kTexelsPerCell;
-    const std::vector<std::uint32_t>& px = field_.pixels();
+    const auto& px = world_ && world_->dynamicFog() ? fogPixels_ : field_.pixels();
     if (!tex_ || tw <= 0 || th <= 0 || px.size() != std::size_t(tw) * std::size_t(th)) return true;
     // (one texel more on every side: the mask is stretched with linear filtering)
     const float k = 1.0f / ShroudField::kTexelPx;

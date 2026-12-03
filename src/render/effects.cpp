@@ -583,7 +583,7 @@ void Effects::emitContinuous(const game::World& w, const TileAtlas& atlas, float
     auto inView = [&](float x, float y) { return x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1; };
     auto shrouded = [&](float x, float y) {
         const int tx = int(x) >> 5, ty = int(y) >> 5;
-        return showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+        return showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
     };
     const float ease = 1 - std::exp(-dt * 20);
 
@@ -913,7 +913,7 @@ void Effects::updateWrecks(const game::World& w, const TileAtlas& atlas, float d
     auto inView = [&](float x, float y) { return x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1; };
     auto shrouded = [&](float x, float y) {
         const int tx = int(x) >> 5, ty = int(y) >> 5;
-        return showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+        return showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
     };
     for (auto& k : wrecks_) k.seen = false;
     for (int s = 0; s < int(w.sides().size()) && s < game::kMaxSides; ++s) {
@@ -1775,7 +1775,7 @@ void Effects::update(const game::World& w, const TileAtlas& atlas, float dt, con
     auto inView = [&](float x, float y) { return x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1; };
     auto shrouded = [&](float x, float y) {
         const int tx = int(x) >> 5, ty = int(y) >> 5;
-        return showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+        return showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
     };
 
     capColumns(dt, cam, viewW, viewH);

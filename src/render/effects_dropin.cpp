@@ -69,7 +69,7 @@ void Effects::updateDropIns(const game::World& w, const TileAtlas& atlas, float 
                 d->seen = true;
                 const float cx = (d->x0 + d->x1) * 0.5f, cy = (d->y0 + d->y1) * 0.5f;
                 const int tx = int(cx) >> 5, ty = int(cy) >> 5;
-                const bool shrouded = showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+                const bool shrouded = showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
                 d->visible = !shrouded && cx >= vx0 && cx <= vx1 && cy >= vy0 && cy <= vy1;
                 const DropInPose pose = dropInPose(p, d->fromGround, 0);
                 d->shadow = d->visible ? pose.shadow : 0.0f;

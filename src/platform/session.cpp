@@ -1992,7 +1992,7 @@ void Session::originalLeftClick(float sx, float sy) {
         return r;
     };
     // Shrouded cell: move there (GenerateUnitMoveOrder) if anything is selected.
-    if (mapRenderer_->showShroud && ((world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1)) {
+    if (world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1)) {
         if (anySel) {
             for (int i : world.orderGroup(side)) world.orderMove(side, i, tx, ty);  // max 64 (Order limit)
             unitResponse(true);
@@ -2134,7 +2134,7 @@ bool Session::attackMoveClick(float wx, float wy) {
     const int tx = int(wx) >> 5, ty = int(wy) >> 5;
     if (!world.inBounds(tx, ty) || !anyUnitSelected()) return false;
     // A visible enemy under the cursor: the ordinary attack order on it.
-    if (!(mapRenderer_->showShroud && ((world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
+    if (!(world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
         int os = -1, oi = -1;
         bool enemy = false;
         if (const game::Unit* u = world.unitAt(int(wx), int(wy), os, oi))
@@ -2177,7 +2177,7 @@ bool Session::minimapOrder(float wx, float wy, bool smart) {
         orderFeedback(Feedback::RadarAttackMove, cx, cy);
         return true;
     }
-    if (smart && !(mapRenderer_->showShroud && ((world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
+    if (smart && !(world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
         const SDL_Keymod mod = SDL_GetModState();
         game::SmartOrder r =
             world.smartOrder(side, int(cx), int(cy), (mod & SDL_KMOD_CTRL) != 0, (mod & SDL_KMOD_ALT) != 0);
@@ -4718,7 +4718,7 @@ void Session::renderFrame(Ui& ui) {
             screenToWorld(mouseX_, mouseY_, wx, wy);
             const int tx = int(std::floor(wx / 32)), ty = int(std::floor(wy / 32));
             int side, index;
-            if (world.inBounds(tx, ty) && (!mapRenderer_->showShroud || (world.shroudOf(world.viewSide(), tx, ty) & 0xF) != 1)) {
+            if (world.inBounds(tx, ty) && !world.outsideSight(tx, ty) && (!mapRenderer_->showShroud || (world.shroudOf(world.viewSide(), tx, ty) & 0xF) != 1)) {
                 if (const auto* b = world.buildingAt(tx, ty, side, index))
                     skin_->tooltip({{sidebar_->buildingName(world, b->type), render::UiSkin::kGold}}, mouseX_, mouseY_,
                                    float(viewW_), float(viewH_));

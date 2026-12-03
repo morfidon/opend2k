@@ -141,6 +141,7 @@ std::vector<std::pair<std::string, std::string>> mpRulesRows(const game::MpStart
     out.emplace_back(tr("Game speed"), speed >= 0 ? std::string(tr(kSpeedNames[speed])) : std::to_string(m.gameSpeed));
     onOff("Unit movement", r::kModernMovement, "Original", "Modern");
     onOff("Rally points", r::kRallyPoints, "Off", "On");
+    onOff("Dynamic fog of war", r::kDynamicFog, "Off", "On");
     onOff("Extended queue", r::kExtendedQueue, "Off", "On");
     onOff("Attack-move", r::kAttackMove, "Off", "On");
     onOff("Unit limit", r::kUnlimitedUnits, "Original", "Unlimited");
@@ -1656,6 +1657,7 @@ MenuResult Menu::pageLobby() {
         edit.gameSpeed = kMpSpeeds[static_cast<std::size_t>(speed)];
         flag("Unit movement", game::mp_rules::kModernMovement, "Original", "Modern");
         flag("Rally points", game::mp_rules::kRallyPoints, "Off", "On");
+        flag("Dynamic fog of war", game::mp_rules::kDynamicFog, "Off", "On");
         flag("Extended queue", game::mp_rules::kExtendedQueue, "Off", "On");
         flag("Attack-move", game::mp_rules::kAttackMove, "Off", "On");
         flag("Unit limit", game::mp_rules::kUnlimitedUnits, "Original", "Unlimited");

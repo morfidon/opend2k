@@ -213,7 +213,7 @@ void Effects::updateBurns(const game::World& w, float dt, const Camera& cam, int
     const float vx1 = cam.x + viewW / cam.zoom + 128, vy1 = cam.y + viewH / cam.zoom + 196;
     auto shrouded = [&](float x, float y) {
         const int tx = int(x) >> 5, ty = int(y) >> 5;
-        return showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+        return showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
     };
     const float ld = load() * detail_;
     for (std::size_t si = 0; si < burns_.size();) {

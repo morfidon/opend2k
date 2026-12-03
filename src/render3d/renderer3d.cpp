@@ -700,7 +700,7 @@ float Renderer3D::ppwAt(float wx, float wy, float z) const {
 
 bool Renderer3D::cellHidden(int cx, int cy) const {
     if (!frameWorld_ || !frameWorld_->inBounds(cx, cy)) return true;
-    return frameShroud_ && (frameWorld_->cell(cx, cy).shroud & 0xF) == 1;
+    return frameWorld_->outsideSight(cx, cy) || (frameShroud_ && (frameWorld_->cell(cx, cy).shroud & 0xF) == 1);
 }
 
 bool Renderer3D::buildingHidden(const game::Building& b) const {

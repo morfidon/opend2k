@@ -262,7 +262,7 @@ bool SceneLights::hidden(const game::World& w, float x, float y) const {
     if (x < view_[0] || y < view_[1] || x > view_[2] || y > view_[3]) return true;
     const int cx = int(std::floor(x / 32)), cy = int(std::floor(y / 32));
     if (!w.inBounds(cx, cy)) return true;
-    return showShroud_ && (w.cell(cx, cy).shroud & 0x0F) == 1;
+    return showShroud_ && ((w.cell(cx, cy).shroud & 0x0F) == 1 || w.outsideSight(cx, cy));
 }
 
 void SceneLights::pool(float x, float y, float z, float reach, std::uint32_t rgb, float a, float prio) {

@@ -493,7 +493,7 @@ void Effects::updateRefineryVents(const game::World& w, float dt, const Camera& 
         if (dt <= 0) continue;
         const int tx = int(v.x) >> 5, ty = int(v.y + 40) >> 5;
         if (v.x < vx0 || v.x > vx1 || v.y < vy0 || v.y > vy1) continue;
-        if (showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1) continue;
+        if (showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty))) continue;
         const float k = std::min(v.heat, 1.0f), lk = load();
         VentPoint pts[kMaxVents];
         const int np = ventPoints(w, v, pts);
@@ -594,7 +594,7 @@ void Effects::updateBlooms(const game::World& w, const TileAtlas& atlas, float d
     auto inView = [&](float x, float y) { return x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1; };
     auto shrouded = [&](float x, float y) {
         const int tx = int(x) >> 5, ty = int(y) >> 5;
-        return showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+        return showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
     };
     // Where the spice shells in flight come down (kept a moment after they land).
     for (std::size_t i = 0; i < spiceTargets_.size();) {
@@ -1137,7 +1137,7 @@ void Effects::updateWorms(const game::World& w, const TileAtlas& atlas, float dt
             k->seen = true;
             const int tx = int(x) >> 5, ty = int(y) >> 5;
             k->visible = x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1 &&
-                         !(showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1);
+                         !(showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty)));
             const float mx = x - k->x, my = y - k->y, d = std::hypot(mx, my);
             const bool stepped = d > 0.01f && d < 24;
             // Travelling under the sand where the original drops its particles: state 27, not cloaked.

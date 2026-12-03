@@ -65,7 +65,7 @@ void Effects::updateAssemblies(const game::World& w, const TileAtlas& atlas, flo
                 a->p = p;
                 const float cx = (a->x0 + a->x1) * 0.5f, cy = (a->y0 + a->y1) * 0.5f;
                 const int tx = int(cx) >> 5, ty = int(cy) >> 5;
-                const bool shrouded = showShroud && w.inBounds(tx, ty) && (w.cell(tx, ty).shroud & 0xF) == 1;
+                const bool shrouded = showShroud && w.inBounds(tx, ty) && ((w.cell(tx, ty).shroud & 0xF) == 1 || w.outsideSight(tx, ty));
                 a->visible = !shrouded && cx >= vx0 && cx <= vx1 && cy >= vy0 && cy <= vy1;
                 const float last = a->lastP;
                 a->lastP = p;

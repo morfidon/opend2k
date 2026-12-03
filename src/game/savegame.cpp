@@ -397,6 +397,7 @@ struct SaveAccess {
     }
     static void load(World& w, SaveReader& in, std::uint32_t version) {
         const int width = w.width_, height = w.height_;
+        w.sightViewer_ = -1;
         InAr ar{in, version};
         io(ar, w);
         if (w.width_ != width || w.height_ != height || w.cells_.size() != std::size_t(width) * height)
@@ -612,7 +613,7 @@ D2K_SAVE_SIZE(Bullet, 92);
 D2K_SAVE_SIZE(Explosion, 56);
 D2K_SAVE_SIZE(Side, 5120);  // (links: a vector since v8)
 D2K_SAVE_SIZE(PathFinder, 24068);
-D2K_SAVE_SIZE(World, 132208);  // (+8: netWorms_, not saved - from the setup; +248: MpState, saved in the multiplayer tail; viewSide_: presentation, not saved; Modern movement scratch: not saved; +8: Rules::ext and Rules::unlimitedObjects, not saved - set by the loader; orderUnitLimit_: a UI setting, not saved)
+D2K_SAVE_SIZE(World, 132240);  // (+8: netWorms_, not saved - from the setup; +248: MpState, saved in the multiplayer tail; viewSide_: presentation, not saved; Modern movement scratch: not saved; +8: Rules::ext and Rules::unlimitedObjects, not saved - set by the loader; orderUnitLimit_: a UI setting, not saved)
 #undef D2K_SAVE_SIZE
 #endif
 

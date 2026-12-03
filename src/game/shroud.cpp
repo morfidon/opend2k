@@ -95,6 +95,46 @@ std::uint8_t World::shroudOf(int side, int x, int y) const {
     return 0x11;
 }
 
+bool World::outsideSight(int viewer, int x, int y) const {
+    if (!dynamicFog()) return false;
+    if (!inBounds(x, y)) return true;
+    if (sightViewer_ != viewer || sightTick_ != gameTicks_) {
+        sightViewer_ = viewer;
+        sightTick_ = gameTicks_;
+        sight_.assign(cells_.size(), 0);
+        auto mark = [&](int cx, int cy, int radius) {
+            const int r = std::clamp(radius, 0, 7);
+            for (int dy = -r; dy <= r; ++dy) {
+                const int row = cy + dy;
+                if (row < 0 || row >= height_) continue;
+                const int span = kCircleHalfWidth[r][dy + r];
+                const int left = std::clamp(cx - span, 0, width_);
+                const int right = std::clamp(cx + span + 1, 0, width_);
+                auto begin = sight_.begin() + row * width_;
+                std::fill(begin + left, begin + right, 1);
+            }
+        };
+        for (const auto& side : sides_) {
+            if (diplomacy_[side.id][viewer & 7] != 0) continue;
+            for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
+                const auto& u = side.units[i];
+                if (u.alive && u.state != UnitState::Dead && !(u.flags & unit_flags::kCarried))
+                    mark(u.tileX(), u.tileY(), unitTemplate(u).sightRadius);
+            }
+            for (int i = side.firstBuilding; i >= 0; i = side.nextObject(i)) {
+                const auto& b = side.buildings[i];
+                if (!b.alive || b.state == 17) continue;
+                const auto& t = buildingTemplate(b);
+                mark(b.tileX + t.artWidth / 64, b.tileY + t.artHeight / 64, t.sightRadius);
+                for (int by = b.tileY; by <= b.maxY && by < height_; ++by)
+                    for (int bx = b.tileX; bx <= b.maxX && bx < width_; ++bx)
+                        if (inBounds(bx, by)) sight_[by * width_ + bx] = 1;
+            }
+        }
+    }
+    return !sight_[y * width_ + x];
+}
+
 void World::swapViewShroud() {
     const int v = viewSide() & 7;
     if (v == (mySide_ & 7) || !mp_.active) return;

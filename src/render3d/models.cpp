@@ -3101,7 +3101,7 @@ void ModelRenderer::collect(const ModelFrame& f) {
     const game::World& w = *f.world;
     auto hidden = [&](int cx, int cy) {
         if (!w.inBounds(cx, cy)) return true;
-        return f.shroudOn && (w.cell(cx, cy).shroud & 0xF) == 1;
+        return w.outsideSight(cx, cy) || (f.shroudOn && (w.cell(cx, cy).shroud & 0xF) == 1);
     };
     // Buildings with walkable cells (docs/3d-models.md "Walkable cells"): their draws, for the
     // units standing on those cells below.
@@ -3279,6 +3279,7 @@ void ModelRenderer::collect(const ModelFrame& f) {
         // with it, Renderer3D::addLampFlares). Its colour: model_fs, Draw::air.
         // Beyond the map with the storm over the world there (storm-v5): the storm's density at its ground point
         // fades it (flyerFadeBeyond), over the terrain 3D shows there, instead of culling it at the edge.
+        if (w.outsideSight(int(std::floor(hx / 32)), int(std::floor(hy / 32)))) return;
         const bool beyondMap = f.stormBeyond && f.shroudField && !w.inBounds(int(std::floor(hx / 32)), int(std::floor(hy / 32)));
         // (smoke3: with the soft mask its own fade decides - it is 0 over every fully shrouded cell; the cell test flipped at
         // cell borders. Without a mask: the cell test.)

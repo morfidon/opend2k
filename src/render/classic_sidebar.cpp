@@ -433,12 +433,12 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
                 if ((c.shroud & 0xF) == 1) continue;
                 const std::uint32_t f = c.flags;
                 formats::Rgba col;
-                if (f & game::cell_flags::kBuilding) col = sideColour(int(f & game::cell_flags::kOwnerMask));
+                if ((f & game::cell_flags::kBuilding) && !w.outsideSight(x, y)) col = sideColour(int(f & game::cell_flags::kOwnerMask));
                 else if (f & game::cell_flags::kSpiceMask) col = kSpice;
                 else if (f & game::cell_flags::kSand) col = kSand;
                 else if (f & game::cell_flags::kDriveOn) col = kDrive;
                 else col = kRock;
-                radarPx_[std::size_t(y) * mw + x] = col;
+                radarPx_[std::size_t(y) * mw + x] = w.outsideSight(x, y) ? 0xFF000000u | ((col & 0xFEFEFEu) >> 1) : col;
             }
         // Units: side colour (sandworms their own), only where the whole shroud byte is 0 (cell +8 == 0,
         // not the low nibble), enemy cloaked units
@@ -449,12 +449,12 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
             for (int i = sd.firstUnit; i != -1; i = sd.nextObject(i)) {
                 const auto& u = sd.units[i];
                 const int x = u.tileX(), y = u.tileY();
-                if (x < 0 || y < 0 || x >= mw || y >= mh || w.cell(x, y).shroud != 0) continue;
+                if (x < 0 || y < 0 || x >= mw || y >= mh || w.cell(x, y).shroud != 0 || w.outsideSight(x, y)) continue;
                 if (s != side && (u.flags & game::unit_flags::kCloaked)) continue;
                 const int beh = w.unitTemplate(u).specialBehavior;
                 if (beh == game::behaviour::kSandworm) radarPx_[std::size_t(y) * mw + x] = kWorm;
                 else if (!(u.flags & game::unit_flags::kFlying) || beh == game::behaviour::kOrnithopter)
-                    radarPx_[std::size_t(y) * mw + x] = col;
+                    radarPx_[std::size_t(y) * mw + x] = w.outsideSight(x, y) ? 0xFF000000u | ((col & 0xFEFEFEu) >> 1) : col;
             }
         }
         SDL_UpdateTexture(radar_.t, nullptr, radarPx_.data(), mw * 4);

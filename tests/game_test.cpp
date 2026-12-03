@@ -8890,6 +8890,29 @@ void testMultiplayerSynthetic() {
         return w;
     };
     {
+        auto w = f.world(32, 32);
+        w->setHumanSides(3);
+        const int scout = w->addUnit(0, kTank, 4, 4, 4, 4);
+        w->addUnit(1, kTank, 26, 26, 26, 26);
+        CHECK(!w->outsideSight(0, 26, 26));
+        w->setMpRules(mp_rules::kDynamicFog);
+        CHECK(!w->outsideSight(0, 4, 4) && w->outsideSight(1, 4, 4));
+        for (int i = 0; i < 10; ++i) w->tick();
+        w->orderMove(0, scout, 15, 4);
+        for (int i = 0; i < 600; ++i) w->tick();
+        CHECK(w->shroudOf(0, 4, 4) == 0 && w->outsideSight(0, 4, 4));
+        CHECK(!w->outsideSight(0, 15, 4) && w->outsideSight(1, 15, 4));
+        w->sides()[0].units[scout].selected = true;
+        CHECK(w->smartOrder(0, 26 * 32 + 16, 26 * 32 + 16, false, false) == SmartOrder::Move);
+        (void)w->takeOrders();
+        const auto hash = worldSyncHash(*w);
+        w->setViewSide(1);
+        CHECK(!w->outsideSight(26, 26) && worldSyncHash(*w) == hash);
+        w->orderMove(0, scout, 4, 4);
+        for (int i = 0; i < 600; ++i) w->tick();
+        CHECK(!w->outsideSight(0, 4, 4));
+    }
+    {
         auto w = make();
         CHECK(w->multiplayer() && w->isHuman(0) && w->isHuman(1) && !w->isHuman(2) && w->mySide() == 0);
         CHECK(!w->ai(0).enabled() && !w->ai(1).enabled());  // a human side has no computer player

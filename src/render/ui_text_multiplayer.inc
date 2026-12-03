@@ -3,6 +3,7 @@
 // Esc menu (platform/session_net.cpp); docs/multiplayer.md "Phase C".
 
 // Multiplayer page.
+{"Dynamic fog of war", "Brouillard de guerre dynamique", "Dynamischer Kriegsnebel", "Niebla de guerra dinámica", "Динамический туман войны"},
 {"Last delay increase", "Dernière hausse du délai", "Letzte Erhöhung der Verzögerung", "Último aumento de retardo", "Последнее увеличение задержки"},
 {"Time waiting for orders: %.2f s", "Attente des ordres : %.2f s", "Wartezeit auf Befehle: %.2f s", "Espera de órdenes: %.2f s", "Ожидание приказов: %.2f с"},
 {"Sync hash: %.2f ms   Snapshot: %.2f ms", "Contrôle : %.2f ms   Capture : %.2f ms", "Prüfsumme: %.2f ms   Abbild: %.2f ms", "Verificación: %.2f ms   Captura: %.2f ms", "Сверка: %.2f мс   Снимок: %.2f мс"},

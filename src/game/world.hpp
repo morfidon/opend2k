@@ -719,6 +719,7 @@ inline constexpr std::uint32_t kExtendedQueue = 1u << 3;    // extended unit que
 inline constexpr std::uint32_t kAttackMove = 1u << 4;       // attack-move orders
 inline constexpr std::uint32_t kUnlimitedOrders = 1u << 5;  // "Order limit": all selected units (else 64 as the original)
 inline constexpr std::uint32_t kTacticalPause = 1u << 6;    // pause requests (frontend / network layer)
+inline constexpr std::uint32_t kDynamicFog = 1u << 7;
 // (Cheats have no bit: always off in multiplayer - cheat orders are dropped.)
 }  // namespace mp_rules
 
@@ -941,6 +942,9 @@ public:
     // The viewer (presentation only, not saved, never read by rules that change the model):
     // the renderers' "us" (cloaked units, soft shroud). -1 = mySide().
     void setViewSide(int side) { viewSide_ = side; }
+    bool dynamicFog() const { return multiplayer() && (mpRules() & mp_rules::kDynamicFog); }
+    bool outsideSight(int viewer, int x, int y) const;
+    bool outsideSight(int x, int y) const { return outsideSight(viewSide(), x, y); }
     int viewSide() const { return viewSide_ >= 0 ? viewSide_ : mySide_; }
     // Swaps viewSide()'s shroud plane into Cell::shroud so the renderers (which read
     // Cell::shroud) draw that side's view; call again to swap back (render-time only, like
@@ -1818,6 +1822,9 @@ private:
     void applyMpRules();
     bool orderAllowed(const Order& o) const;  // multiplayer: the lobby rules allow this order
     MpState mp_;
+    mutable std::vector<std::uint8_t> sight_;
+    mutable std::uint32_t sightTick_ = 0;
+    mutable int sightViewer_ = -1;
     int viewSide_ = -1;  // presentation only (setViewSide), not saved
     bool& lowMoneyWarnedOf(int side) { return (side & 7) == (mySide_ & 7) ? lowMoneyWarned_ : mp_.lowMoneyWarned[side & 7]; }
     bool& radarOnlineOf(int side) { return (side & 7) == (mySide_ & 7) ? radarOnline_ : mp_.radarOnline[side & 7]; }

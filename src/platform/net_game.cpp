@@ -93,7 +93,8 @@ std::uint32_t parseMpRules(const std::string& list) {
     while (p <= list.size()) {
         const std::size_t q = std::min(list.find(',', p), list.size());
         const std::string k = list.substr(p, q - p);
-        if (k == "modern") v |= r::kModernMovement;
+        if (k == "dynamic-fog") v |= r::kDynamicFog;
+        else if (k == "modern") v |= r::kModernMovement;
         else if (k == "unlimited-units") v |= r::kUnlimitedUnits;
         else if (k == "rally") v |= r::kRallyPoints;
         else if (k == "queue") v |= r::kExtendedQueue;

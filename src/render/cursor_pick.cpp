@@ -83,7 +83,7 @@ Cursor pickCursor(const game::World& w, const CursorQuery& q) {
     }
 
     // The viewer's own plane (multiplayer: Cell::shroud is mySide()'s, not ours).
-    if (q.shroud && (w.shroudOf(q.side, tx, ty) & 0xF) == 1) return unitsSelected ? Cursor::Move : Cursor::Arrow;
+    if (w.outsideSight(q.side, tx, ty) || (q.shroud && (w.shroudOf(q.side, tx, ty) & 0xF) == 1)) return unitsSelected ? Cursor::Move : Cursor::Arrow;
 
     if (!unitsSelected) {
         // Nothing but maybe a building selected: select hints; a selected own turret shows

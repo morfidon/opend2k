@@ -33,6 +33,7 @@ void World::setHumanSides(std::uint8_t mask, bool revealNow) {
 }
 
 void World::setMpRules(std::uint32_t rules) {
+    sightViewer_ = -1;
     mp_.rules = rules;
     applyMpRules();
 }
