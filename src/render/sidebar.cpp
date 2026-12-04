@@ -443,7 +443,54 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         if (!it.available) skin_.fill(ir, Colour{0, 0, 0, 140});
         if (it.ordered) cornerText("x" + std::to_string(it.ordered), true, false, UiSkin::kGood);
         cornerText(std::to_string(it.stock) + " " + tr("LEFT"), false, false, UiSkin::kSand);
-        cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
+        if (lastPortSide_ != side) {
+            lastPortSide_ = side;
+            portPrices_.clear();
+        }
+        auto pit = std::find_if(portPrices_.begin(), portPrices_.end(),
+                                [&](const PortPriceTrack& p) { return p.type == it.type; });
+        if (pit == portPrices_.end()) {
+            portPrices_.push_back({it.type, it.cost, 0, 0});
+            pit = std::prev(portPrices_.end());
+        } else if (pit->lastCost != it.cost) {
+            pit->deltaDir = it.cost < pit->lastCost ? -1 : 1;
+            pit->lastCost = it.cost;
+            pit->changedMs = now;
+        }
+        const bool shifting = pit->deltaDir != 0 && pit->changedMs > 0 && now >= pit->changedMs && now - pit->changedMs < 2400;
+        const float shiftFade = shifting ? std::clamp(1.0f - float(now - pit->changedMs) / 2400.0f, 0.0f, 1.0f) : 0.0f;
+        const Colour priceCol = !shifting ? UiSkin::kGold
+                              : pit->deltaDir < 0 ? Colour{135, 250, 130, 255}
+                                                  : Colour{255, 130, 105, 255};
+        const std::string costStr = std::to_string(it.cost);
+        cornerText(costStr, true, true, priceCol);
+        if (shifting) {
+            // Crisp green downward (cheaper) or red upward (costlier) triangle beside the price.
+            const float costW = skin_.textW(costStr, ts, true), costH = skin_.textH(ts);
+            const float ax = ir.x + ir.w - costW - skin_.px(8.0f);
+            const float ay = ir.y + ir.h - costH * 0.5f - skin_.px(1.0f);
+            const float tri = skin_.px(3.2f);
+            const float bob = std::sin(float(now) * 0.012f) * skin_.px(1.2f);
+            const SDL_FColor tc = pit->deltaDir < 0 ? SDL_FColor{0.48f, 0.98f, 0.48f, shiftFade}
+                                                    : SDL_FColor{1.0f, 0.42f, 0.32f, shiftFade};
+            SDL_Vertex tv[3];
+            if (pit->deltaDir < 0) {
+                tv[0] = {{ax - tri, ay - tri * 0.6f + bob}, tc, {0, 0}};
+                tv[1] = {{ax + tri, ay - tri * 0.6f + bob}, tc, {0, 0}};
+                tv[2] = {{ax, ay + tri + bob}, tc, {0, 0}};
+            } else {
+                tv[0] = {{ax, ay - tri - bob}, tc, {0, 0}};
+                tv[1] = {{ax - tri, ay + tri * 0.6f - bob}, tc, {0, 0}};
+                tv[2] = {{ax + tri, ay + tri * 0.6f - bob}, tc, {0, 0}};
+            }
+            constexpr int tidx[3] = {0, 1, 2};
+            SDL_SetRenderDrawBlendMode(skin_.renderer(), SDL_BLENDMODE_BLEND);
+            SDL_RenderGeometry(skin_.renderer(), nullptr, tv, 3, tidx, 3);
+            skin_.outline(ir,
+                          pit->deltaDir < 0 ? Colour{120, 245, 120, Uint8(std::clamp(int(shiftFade * 175.0f), 0, 175))}
+                                            : Colour{255, 110, 88, Uint8(std::clamp(int(shiftFade * 175.0f), 0, 175))},
+                          std::max(1.0f, skin_.px(1.0f)));
+        }
         break;
     }
     }

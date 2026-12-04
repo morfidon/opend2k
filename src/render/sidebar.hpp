@@ -117,6 +117,12 @@ private:
         int key = -1;
         Uint64 sinceMs = 0;
     };
+    struct PortPriceTrack {
+        int type = -1;
+        int lastCost = 0;
+        int deltaDir = 0;  // -1 cheaper, +1 costlier
+        Uint64 changedMs = 0;
+    };
 
     UiSkin& skin_;
     SpriteCache& sprites_;
@@ -143,6 +149,8 @@ private:
     Uint64 shakeMs_ = 0;
     bool insufficientFundsFlash_ = false;
     std::vector<ReadyTrack> readyTracks_;
+    int lastPortSide_ = -1;
+    std::vector<PortPriceTrack> portPrices_;
     float contentH_ = 0, rowPitch_ = 0;
     int pressedArrow_ = -1;
     bool pressed_ = false;  // left button held on an item (pressed bezel while over it)
