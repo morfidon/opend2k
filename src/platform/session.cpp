@@ -2707,6 +2707,15 @@ void Session::handleEvent(const SDL_Event& ev) {
             using C = render::CommandAction;
             const auto ca = phone_ ? render::CommandAction{} : command_->mouseDown(x, y, button, world, side);
             switch (ca.kind) {
+            case C::FilterUnitType:
+                for (auto& owner : world.sides()) {
+                    for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
+                        auto& unit = owner.units[i];
+                        if (&owner != &world.sides()[side] || unit.type != ca.type) unit.selected = false;
+                    }
+                    for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i)) owner.buildings[i].selected = false;
+                }
+                break;
             case C::Options: setPaused(true); break;
             case C::RepairMode: cursorMode_ = cursorMode_ == 2 ? 0 : 2; placingType_ = -1; break;
             case C::SellMode: cursorMode_ = cursorMode_ == 3 ? 0 : 3; placingType_ = -1; break;
@@ -4823,9 +4832,11 @@ void Session::renderFrame(Ui& ui) {
         else if (end != game::GameEnd::None) drawEndPrompt(ui);
         return;
     }
+    command_->updateArmy(world, playerSide_);
     command_->setUpgradePulse(upgradePulse());
     command_->drawBlock(world, playerSide_, cursorMode_, sidebar_->upgradesShown(), sidebar_->starportShown(), keyContext(), mouseX_,
                         mouseY_);
+    command_->drawArmy(world, playerSide_, *iconSprites_, mouseX_, mouseY_);
     // The radar follows the original's rule (outpost and power >= 100 %, World::radarActive);
     // off: a "radar offline" screen fading in over 64 frames (the original fades its house logo
     // in, FUN_00425fa0).
@@ -4854,6 +4865,10 @@ void Session::renderFrame(Ui& ui) {
         const SDL_FPoint pointer{mouseX_, mouseY_};
         if (!touchInput_ && SDL_PointInRectFloat(&pointer, &minimapArea_)) {
             skin_->tooltip({{shortcutLabel(KeyAction::CentreBase, keyContext()) + "  " + render::tr("Centre on base"), render::UiSkin::kSand}},
+                           mouseX_, mouseY_, float(outW_), float(outH_));
+        } else if (const int type = command_->armyTypeAt(mouseX_, mouseY_); type >= 0) {
+            skin_->tooltip({{sidebar_->unitName(world, type), render::UiSkin::kGold},
+                            {render::tr("Click to select only this type"), render::UiSkin::kSand}},
                            mouseX_, mouseY_, float(outW_), float(outH_));
         } else if (sidebar_->contains(mouseX_, mouseY_)) {
             sidebar_->drawTooltip(mouseX_, mouseY_, world, playerSide_, float(outW_), float(outH_));

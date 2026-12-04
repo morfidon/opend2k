@@ -20,7 +20,8 @@
 namespace d2k::render {
 
 struct CommandAction {
-    enum Kind { None, Options, RepairMode, SellMode, Guard, Retreat, Upgrade, Starport } kind = None;
+    enum Kind { None, Options, RepairMode, SellMode, Guard, Retreat, Upgrade, Starport, FilterUnitType } kind = None;
+    int type = -1;
 };
 
 class CommandPanel {
@@ -30,9 +31,13 @@ public:
     // panelX = left edge of the right-hand column (= battlefield width).
     void layout(float panelX, int outW, int outH);
     static constexpr float kBlockH = 212;  // original pixels: minimap + command rows
-    float blockBottom() const { return skin_.px(kBlockH); }
+    float blockBottom() const { return skin_.px(kBlockH + armyHeight()); }
     SDL_FRect radarRect() const;
     float topBarH() const { return skin_.px(22); }
+
+    void updateArmy(const game::World& w, int side);
+    void drawArmy(const game::World& w, int side, SpriteCache& icons, float mouseX, float mouseY);
+    int armyTypeAt(float x, float y) const;
 
     // cursorMode: the session's click mode (2 repair, 3 sell) shows its button active.
     // upgradeLit / starportLit: the production panel shows that section.
@@ -57,6 +62,13 @@ private:
     SDL_FRect creditsRect() const;
     SDL_FRect powerRect() const;
     SDL_FRect timerRect() const;
+
+    struct ArmyGroup { int type, count; };
+    static constexpr int kArmyPage = 5;
+    std::vector<ArmyGroup> army_;
+    int armyStart_ = 0;
+    float armyHeight() const { return army_.empty() ? 0.f : 23.f; }
+    SDL_FRect armyRect(int slot) const;
 
     UiSkin& skin_;
     float panelX_ = 0;

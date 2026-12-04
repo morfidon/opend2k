@@ -2,7 +2,10 @@
 
 #include "render/ui_text.hpp"
 
+#include "render/sprites.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -35,10 +38,56 @@ SDL_FRect CommandPanel::radarRect() const {
     return {panelX_ + skin_.px(kRadarX) + in, skin_.px(kRadarY) + in, skin_.px(kRadarSize) - 2 * in, skin_.px(kRadarSize) - 2 * in};
 }
 
+void CommandPanel::updateArmy(const game::World& w, int side) {
+    std::array<int, formats::kMaxUnitTypes> counts{};
+    const auto& owner = w.sides()[side];
+    for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
+        const auto& u = owner.units[i];
+        if (u.selected && u.state != game::UnitState::Dead && u.type < counts.size()) ++counts[u.type];
+    }
+    army_.clear();
+    for (int type = 0; type < int(counts.size()); ++type)
+        if (counts[type]) army_.push_back({type, counts[type]});
+    if (armyStart_ >= int(army_.size()) || army_.size() <= kArmyPage) armyStart_ = 0;
+}
+
+SDL_FRect CommandPanel::armyRect(int slot) const {
+    return {panelX_ + skin_.px(8 + slot * 26), skin_.px(kRow1Y), skin_.px(slot == kArmyPage ? 17 : 25), skin_.px(20)};
+}
+
+int CommandPanel::armyTypeAt(float x, float y) const {
+    const SDL_FPoint point{x, y};
+    for (int slot = 0; slot < kArmyPage && armyStart_ + slot < int(army_.size()); ++slot) {
+        const auto rect = armyRect(slot);
+        if (SDL_PointInRectFloat(&point, &rect)) return army_[armyStart_ + slot].type;
+    }
+    return -1;
+}
+
+void CommandPanel::drawArmy(const game::World& w, int side, SpriteCache& icons, float mouseX, float mouseY) {
+    const int hot = armyTypeAt(mouseX, mouseY);
+    for (int slot = 0; slot < kArmyPage && armyStart_ + slot < int(army_.size()); ++slot) {
+        const auto group = army_[armyStart_ + slot];
+        const auto rect = armyRect(slot);
+        const auto state = hot == group.type ? UiSkin::Bezel::Hot : UiSkin::Bezel::Normal;
+        skin_.bezelUnder(rect, state);
+        const auto inner = skin_.bezelInner(rect);
+        skin_.sprite(icons.get(w.rules().templates->firstUnitIconFrame + group.type, w.sides()[side].house), inner);
+        skin_.bezelOver(rect, state);
+        const auto count = std::to_string(group.count);
+        const float scale = skin_.ts(), width = skin_.textW(count, scale, true), height = skin_.textH(scale);
+        const float x = inner.x + inner.w - width, y = inner.y + inner.h - height;
+        skin_.fill({x - skin_.px(1), y, width + skin_.px(1), height}, {0, 0, 0, 210});
+        skin_.label(count, x, y, UiSkin::kSand, scale, true);
+    }
+    if (army_.size() > kArmyPage)
+        skin_.button(armyRect(kArmyPage), Icon::ChevronRight, State::Normal);
+}
+
 SDL_FRect CommandPanel::buttonRect(int b) const {
     const Def& d = kDefs[b];
     const float x0 = b == kOptions ? 0 : panelX_;
-    return {x0 + skin_.px(d.x), skin_.px(d.y), skin_.px(d.w), skin_.px(d.h)};
+    return {x0 + skin_.px(d.x), skin_.px(d.y + (b == kOptions ? 0 : armyHeight())), skin_.px(d.w), skin_.px(d.h)};
 }
 
 // The original shows UPGRADE while something can be upgraded (FUN_00446760) and STARPORT with a
@@ -171,6 +220,15 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
 
 CommandAction CommandPanel::mouseDown(float x, float y, int button, const game::World& w, int side) {
     if (button != SDL_BUTTON_LEFT) return {};
+    const int type = armyTypeAt(x, y);
+    if (type >= 0) return {CommandAction::FilterUnitType, type};
+    const SDL_FPoint point{x, y};
+    const auto next = armyRect(kArmyPage);
+    if (army_.size() > kArmyPage && SDL_PointInRectFloat(&point, &next)) {
+        armyStart_ += kArmyPage;
+        if (armyStart_ >= int(army_.size())) armyStart_ = 0;
+        return {};
+    }
     const int b = hit(x, y);
     if (b < 0 || !enabled(b, w, side)) return {};
     pressed_ = b;
