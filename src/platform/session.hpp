@@ -791,6 +791,12 @@ private:
     std::vector<OwnBldKey> seenOwnBuildings_;
     Uint64 captureCueUntilMs_ = 0;
     std::vector<BuildingBanner> buildingBanners_;
+    struct WormSeismic {
+        float wx = 0.0f, wy = 0.0f;
+        int side = -1;
+        Uint64 sinceMs = 0;
+    };
+    std::vector<WormSeismic> wormSeismics_;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};

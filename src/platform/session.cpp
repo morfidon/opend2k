@@ -1814,8 +1814,18 @@ void Session::playSoundEvents(const game::World& world) {
             if (render::AlertLog::Kind k; render::AlertLog::kindOf(name, k)) alertLog_.add(k, event.spotX, event.spotY, SDL_GetTicks());
             if (name == "UNDERATTACK")
                 radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Attack};
-            else if (name == "WORMSIGN")
-                radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Worm};
+            else if (name == "WORMSIGN" || name == "WORMATTACK") {
+                const Uint64 wNow = SDL_GetTicks();
+                if (name == "WORMSIGN") radarAlarm_ = {event.spotX, event.spotY, wNow, render::RadarAlarm::Kind::Worm};
+                const bool dup = std::any_of(wormSeismics_.begin(), wormSeismics_.end(), [&](const WormSeismic& s) {
+                    return s.side == playerSide_ && wNow >= s.sinceMs && wNow - s.sinceMs < 600 &&
+                           std::abs(s.wx - float(event.spotX)) < 64.0f && std::abs(s.wy - float(event.spotY)) < 64.0f;
+                });
+                if (!dup) {
+                    if (wormSeismics_.size() >= 6) wormSeismics_.erase(wormSeismics_.begin());
+                    wormSeismics_.push_back({float(event.spotX), float(event.spotY), playerSide_, wNow});
+                }
+            }
         }
     }
     if (!out_->ok()) return;
@@ -5411,6 +5421,49 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             skin_->outline(box, rim, std::max(1.0f, skin_->px(1.2f)));
             skin_->label(bb.text, box.x + pad, box.y + pad * 0.45f,
                          render::Colour{255, 242, 195, a}, ts, true);
+        }
+    }
+
+    // Trembling sandy-amber seismic ground rings at visible Wormsign / WormAttack locations (~1.5 s).
+    if (!wormSeismics_.empty()) {
+        const Uint64 wNow = SDL_GetTicks();
+        constexpr Uint64 kSeismicLife = 1500;
+        wormSeismics_.erase(
+            std::remove_if(wormSeismics_.begin(), wormSeismics_.end(),
+                           [wNow, this](const WormSeismic& s) {
+                               return s.side != playerSide_ || wNow < s.sinceMs || wNow - s.sinceMs >= kSeismicLife;
+                           }),
+            wormSeismics_.end());
+        const float scale = view3d() ? ppp_ : cam.zoom;
+        SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+        for (const auto& ws : wormSeismics_) {
+            const int tx = int(ws.wx) >> 5, ty = int(ws.wy) >> 5;
+            if (!world.inBounds(tx, ty) || world.outsideSight(tx, ty) ||
+                (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))
+                continue;
+            float sx = 0.0f, sy = 0.0f;
+            if (!projectWorld(ws.wx, ws.wy, sx, sy)) continue;
+            const float u = float(wNow - ws.sinceMs) / float(kSeismicLife);
+            const float overallFade = 1.0f - u;
+            for (int w = 0; w < 3; ++w) {
+                const float start = float(w) * 0.22f;
+                if (u < start) continue;
+                const float wu = std::clamp((u - start) / (1.0f - start), 0.0f, 1.0f);
+                const float ease = 1.0f - (1.0f - wu) * (1.0f - wu);
+                const float baseR = (14.0f + 56.0f * ease) * scale;
+                const Uint8 a = Uint8(std::clamp(int((1.0f - wu) * overallFade * 235.0f), 0, 235));
+                if (a == 0) continue;
+                SDL_FPoint ring[29];
+                for (int ri = 0; ri <= 28; ++ri) {
+                    const float ang = float(ri) * 6.2831853f / 28.0f;
+                    // Subtle seismic tremor along the ring perimeter.
+                    const float jitter = std::sin(ang * 7.0f + float(wNow) * 0.025f + float(w) * 1.9f) * 2.4f * scale * (1.0f - wu);
+                    const float rr = baseR + jitter;
+                    ring[ri] = {sx + rr * std::cos(ang), sy + rr * 0.68f * std::sin(ang)};
+                }
+                SDL_SetRenderDrawColor(r_, 255, Uint8(186 - 30 * w), 78, a);
+                SDL_RenderLines(r_, ring, 29);
+            }
         }
     }
 
