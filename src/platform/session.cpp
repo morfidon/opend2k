@@ -2716,8 +2716,19 @@ void Session::handleEvent(const SDL_Event& ev) {
             hudActiveNs_ = SDL_GetTicksNS();
             if (phone_ && phoneMouseDown(x, y, button)) break;
             using C = render::CommandAction;
-            const auto ca = phone_ ? render::CommandAction{} : command_->mouseDown(x, y, button, world, side);
+            const auto ca = phone_ ? render::CommandAction{} : command_->mouseDown(x, y, button, e.button.clicks, world, side);
             switch (ca.kind) {
+            case C::CentreUnitType: {
+                const auto& owner = world.sides()[side];
+                for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
+                    const auto& unit = owner.units[i];
+                    if (unit.selected && unit.type == ca.type && unit.state != game::UnitState::Dead) {
+                        glideViewOn(float(game::fixToPixel(unit.posX)), float(game::fixToPixel(unit.posY)));
+                        break;
+                    }
+                }
+                break;
+            }
             case C::FilterUnitType:
                 for (auto& owner : world.sides()) {
                     for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
@@ -3719,9 +3730,9 @@ void Session::applyCameraMove(double dt) {
 // D2K_DEMO_CLICKS (recordings, debug): scripted mouse clicks through handleEvent, e.g.
 // "0.5:L:400:300;1.2:R:900:120:ctrl" = seconds since the game started : L / R : output-pixel
 // position : optional ctrl / alt / shift / amove (amove: the attack-move key, as if A was
-// pressed just before). Each is a press and a release at the same point.
+// pressed just before), or double for the second click of a double-click. Each sends a press and release.
 void Session::applyDemoClicks(double dt) {
-    struct Click { double t; int button; float x, y; SDL_Keymod mod; bool attackMove; };
+    struct Click { double t; int button; float x, y; SDL_Keymod mod; bool attackMove, doubleClick; };
     static std::vector<Click> clicks = [] {
         std::vector<Click> v;
         const char* e = std::getenv("D2K_DEMO_CLICKS");
@@ -3740,7 +3751,7 @@ void Session::applyDemoClicks(double dt) {
             if (ms.find("ctrl") != std::string::npos) m |= SDL_KMOD_LCTRL;
             if (ms.find("alt") != std::string::npos) m |= SDL_KMOD_LALT;
             if (ms.find("shift") != std::string::npos) m |= SDL_KMOD_LSHIFT;
-            v.push_back({t, b == 'R' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, x, y, m, ms.find("amove") != std::string::npos});
+            v.push_back({t, b == 'R' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, x, y, m, ms.find("amove") != std::string::npos, ms == "double"});
         }
         SDL_Log("D2K_DEMO_CLICKS: %d clicks", int(v.size()));
         return v;
@@ -3761,6 +3772,7 @@ void Session::applyDemoClicks(double dt) {
         if (c.attackMove && ruleAttackMove()) attackMoveArmed_ = true;
         ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
         ev.button.button = Uint8(c.button);
+        ev.button.clicks = c.doubleClick ? 2 : 1;
         ev.button.down = true;
         ev.button.x = c.x;
         ev.button.y = c.y;
@@ -4882,7 +4894,8 @@ void Session::renderFrame(Ui& ui) {
                            mouseX_, mouseY_, float(outW_), float(outH_));
         } else if (const int type = command_->armyTypeAt(mouseX_, mouseY_); type >= 0) {
             skin_->tooltip({{sidebar_->unitName(world, type), render::UiSkin::kGold},
-                            {render::tr("Click to select only this type"), render::UiSkin::kSand}},
+                            {render::tr("Click to select only this type"), render::UiSkin::kSand},
+                            {render::tr("Double-click to centre on a unit"), render::UiSkin::kSand}},
                            mouseX_, mouseY_, float(outW_), float(outH_));
         } else if (sidebar_->contains(mouseX_, mouseY_)) {
             sidebar_->drawTooltip(mouseX_, mouseY_, world, playerSide_, float(outW_), float(outH_));

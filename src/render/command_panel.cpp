@@ -55,13 +55,18 @@ SDL_FRect CommandPanel::armyRect(int slot) const {
     return {panelX_ + skin_.px(8 + slot * 26), skin_.px(kRow1Y), skin_.px(slot == kArmyPage ? 17 : 25), skin_.px(20)};
 }
 
-int CommandPanel::armyTypeAt(float x, float y) const {
+int CommandPanel::armySlotAt(float x, float y) const {
     const SDL_FPoint point{x, y};
     for (int slot = 0; slot < kArmyPage && armyStart_ + slot < int(army_.size()); ++slot) {
         const auto rect = armyRect(slot);
-        if (SDL_PointInRectFloat(&point, &rect)) return army_[armyStart_ + slot].type;
+        if (SDL_PointInRectFloat(&point, &rect)) return slot;
     }
     return -1;
+}
+
+int CommandPanel::armyTypeAt(float x, float y) const {
+    const int slot = armySlotAt(x, y);
+    return slot < 0 ? -1 : army_[armyStart_ + slot].type;
 }
 
 void CommandPanel::drawArmy(const game::World& w, int side, SpriteCache& icons, float mouseX, float mouseY) {
@@ -218,11 +223,20 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
     }
 }
 
-CommandAction CommandPanel::mouseDown(float x, float y, int button, const game::World& w, int side) {
-    if (button != SDL_BUTTON_LEFT) return {};
-    const int type = armyTypeAt(x, y);
-    if (type >= 0) return {CommandAction::FilterUnitType, type};
+CommandAction CommandPanel::mouseDown(float x, float y, int button, int clicks, const game::World& w, int side) {
     const SDL_FPoint point{x, y};
+    const int previous = lastArmyType_;
+    lastArmyType_ = -1;
+    if (button != SDL_BUTTON_LEFT) return {};
+    // Filtering collapses the row before the second press. Use the original icon's bounds.
+    if (clicks == 2 && previous >= 0 && SDL_PointInRectFloat(&point, &lastArmyRect_))
+        return {CommandAction::CentreUnitType, previous};
+    const int slot = armySlotAt(x, y);
+    if (slot >= 0) {
+        lastArmyRect_ = armyRect(slot);
+        lastArmyType_ = army_[armyStart_ + slot].type;
+        return {CommandAction::FilterUnitType, lastArmyType_};
+    }
     const auto next = armyRect(kArmyPage);
     if (army_.size() > kArmyPage && SDL_PointInRectFloat(&point, &next)) {
         armyStart_ += kArmyPage;

@@ -20,7 +20,7 @@
 namespace d2k::render {
 
 struct CommandAction {
-    enum Kind { None, Options, RepairMode, SellMode, Guard, Retreat, Upgrade, Starport, FilterUnitType } kind = None;
+    enum Kind { None, Options, RepairMode, SellMode, Guard, Retreat, Upgrade, Starport, FilterUnitType, CentreUnitType } kind = None;
     int type = -1;
 };
 
@@ -49,7 +49,7 @@ public:
     void setUpgradePulse(float p) { upgradePulse_ = p; }
     void drawTopBar(const game::World& w, int side, float mouseX = -1, float mouseY = -1);
 
-    CommandAction mouseDown(float x, float y, int button, const game::World& w, int side);
+    CommandAction mouseDown(float x, float y, int button, int clicks, const game::World& w, int side);
     void mouseUp() { pressed_ = -1; }
     bool contains(float x, float y) const;
     std::vector<UiSkin::TipLine> tooltipAt(float x, float y, const game::World& w, int side, platform::KeyContext keys) const;
@@ -67,6 +67,9 @@ private:
     static constexpr int kArmyPage = 5;
     std::vector<ArmyGroup> army_;
     int armyStart_ = 0;
+    int lastArmyType_ = -1;
+    SDL_FRect lastArmyRect_{};
+    int armySlotAt(float x, float y) const;
     float armyHeight() const { return army_.empty() ? 0.f : 23.f; }
     SDL_FRect armyRect(int slot) const;
 
