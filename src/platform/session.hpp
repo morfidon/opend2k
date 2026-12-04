@@ -366,7 +366,8 @@ private:
     void selectInRect(float x0, float y0, float x1, float y1, bool additive);
     // Original mouse scheme (HandleBattlefieldClick 0x4433a0, left button released).
     void originalLeftClick(float sx, float sy);
-    bool originalBoxSelect(float x0, float y0, float x1, float y1, bool additive);  // SelectAllUnitsInArea 0x4a5ae0
+    bool originalBoxSelect(float x0, float y0, float x1, float y1, bool additive, bool drag = false);  // SelectAllUnitsInArea 0x4a5ae0
+    bool boxSkipsHarvester(const game::Unit& u) const;  // Modern controls: a drag box leaves harvesters out
     void deselectAll();
     bool anyUnitSelected() const;
     // The battlefield hotkeys (keybindings.hpp, the one key table): the key's action; false = not handled here.

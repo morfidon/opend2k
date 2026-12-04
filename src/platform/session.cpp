@@ -1845,10 +1845,18 @@ bool Session::anyUnitSelected() const {
     return false;
 }
 
+// Not original (Modern controls): a drag box leaves harvesters out when it holds anything else, so
+// sweeping an army past the spice field does not pick up the economy. A box of harvesters only
+// still selects them (as do a click, a double click and E).
+bool Session::boxSkipsHarvester(const game::Unit& u) const {
+    return !originalControls() && data_->templates.bin.units[u.type].specialBehavior == game::behaviour::kHarvester;
+}
+
 // SelectAllUnitsInArea 0x4a5ae0: own units whose pixel position lies strictly inside the box
 // (not carried/flying 0x140, not still leaving a factory, not state 0x11). Only when there is
-// at least one does it replace the selection. Shift adds instead (not original).
-bool Session::originalBoxSelect(float x0, float y0, float x1, float y1, bool additive) {
+// at least one does it replace the selection. Shift adds instead (not original). `drag`: a mouse
+// box (boxSkipsHarvester), not the E key.
+bool Session::originalBoxSelect(float x0, float y0, float x1, float y1, bool additive, bool drag) {
     const DrawnScope drawn(*this);
     const int wx0 = int(cam_.x + std::min(x0, x1) / cam_.zoom), wx1 = int(cam_.x + std::max(x0, x1) / cam_.zoom);
     const int wy0 = int(cam_.y + std::min(y0, y1) / cam_.zoom), wy1 = int(cam_.y + std::max(y0, y1) / cam_.zoom);
@@ -1860,12 +1868,17 @@ bool Session::originalBoxSelect(float x0, float y0, float x1, float y1, bool add
         const int px = game::fixToPixel(u.posX), py = game::fixToPixel(u.posY);
         return wx0 < px && px < wx1 && wy0 < py && py < wy1;
     };
-    bool any = false;
-    for (int i = me.firstUnit; i != -1 && !any; i = me.nextObject(i)) any = inBox(me.units[i]);
+    bool any = false, other = false;
+    for (int i = me.firstUnit; i != -1 && !other; i = me.nextObject(i))
+        if (inBox(me.units[i])) {
+            any = true;
+            other = !boxSkipsHarvester(me.units[i]);
+        }
     if (!any) return false;
+    const bool skipHarvesters = drag && other;
     if (!additive) deselectAll();
     for (int i = me.firstUnit; i != -1; i = me.nextObject(i))
-        if (inBox(me.units[i])) me.units[i].selected = true;
+        if (inBox(me.units[i]) && !(skipHarvesters && boxSkipsHarvester(me.units[i]))) me.units[i].selected = true;
     return true;
 }
 
@@ -3285,7 +3298,7 @@ void Session::handleEvent(const SDL_Event& ev) {
                         uiSound("BUTTON");
                     else if (attackMove && attackMoveClick(awx, awy)) {
                     } else if (!box) originalLeftClick(e.button.x, e.button.y);
-                    else if (originalBoxSelect(leftX_, leftY_, e.button.x, e.button.y, shift)) unitResponse(false);
+                    else if (originalBoxSelect(leftX_, leftY_, e.button.x, e.button.y, shift, true)) unitResponse(false);
                 } else {
                     // A then left click / A + left click: attack-move (not original); a drag still selects.
                     const bool box = std::abs(e.button.x - leftX_) >= 4 && std::abs(e.button.y - leftY_) >= 4;
@@ -5716,23 +5729,31 @@ void Session::renderFrame(Ui& ui) {
             const int wy0 = int(cam_.y + box.y / cam_.zoom), wy1 = int(cam_.y + (box.y + box.h) / cam_.zoom);
             SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(r_, 140, 255, 165, 210);
+            // (originalBoxSelect's box test, without its selected-unit check: the screen point when in the box)
+            auto boxed = [&](const game::Unit& u, float& sx, float& sy) {
+                if (!u.alive || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded)) return false;
+                if ((u.state == game::UnitState::LeavingBuilding && u.posSteps == 0) || int(u.state) == 0x11) return false;
+                if (u.flags & 0x140) return false;
+                const int upx = game::fixToPixel(u.posX), upy = game::fixToPixel(u.posY);
+                if (view3d()) {
+                    if (!unitInScreenBox(u, leftX_, leftY_, mouseX_, mouseY_)) return false;
+                    const float uz = float(game::fixToPixel(u.posZ) & 0xff);
+                    return view3d()->worldToScreen(float(upx), float(upy), uz, sx, sy);
+                }
+                if (!(wx0 < upx && upx < wx1 && wy0 < upy && upy < wy1)) return false;
+                sx = (float(upx) - cam_.x) * cam_.zoom;
+                sy = (float(upy) - cam_.y) * cam_.zoom;
+                return true;
+            };
+            bool skipHarvesters = false;  // (boxSkipsHarvester: anything else in the box)
+            for (int i = me.firstUnit; i >= 0 && !skipHarvesters; i = me.nextObject(i)) {
+                float sx = 0, sy = 0;
+                skipHarvesters = boxed(me.units[std::size_t(i)], sx, sy) && !boxSkipsHarvester(me.units[std::size_t(i)]);
+            }
             for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
                 const auto& u = me.units[std::size_t(i)];
-                if (!u.alive || u.selected || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded))
-                    continue;
-                if ((u.state == game::UnitState::LeavingBuilding && u.posSteps == 0) || int(u.state) == 0x11) continue;
-                if (u.flags & 0x140) continue;
-                const int upx = game::fixToPixel(u.posX), upy = game::fixToPixel(u.posY);
                 float sx = 0, sy = 0;
-                if (view3d()) {
-                    if (!unitInScreenBox(u, leftX_, leftY_, mouseX_, mouseY_)) continue;
-                    const float uz = float(game::fixToPixel(u.posZ) & 0xff);
-                    if (!view3d()->worldToScreen(float(upx), float(upy), uz, sx, sy)) continue;
-                } else {
-                    if (!(wx0 < upx && upx < wx1 && wy0 < upy && upy < wy1)) continue;
-                    sx = (float(upx) - cam_.x) * cam_.zoom;
-                    sy = (float(upy) - cam_.y) * cam_.zoom;
-                }
+                if (u.selected || !boxed(u, sx, sy) || (skipHarvesters && boxSkipsHarvester(u))) continue;
                 const auto& ut = data_->templates.bin.units[u.type];
                 const float r = (ut.isInfantry ? 9.0f : 14.0f) * (view3d() ? 1.0f : cam_.zoom);
                 const float len = std::clamp(r * 0.45f, 3.0f, 8.0f);
