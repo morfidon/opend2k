@@ -697,6 +697,17 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             lines.push_back({buildingName(w, it.type), gold});
             lines.push_back({"$" + std::to_string(it.cost), gold});
             const auto& building = templates.bin.buildings[it.type];
+            const int power = building.powerConsumption;
+            if (power) {
+                const auto eco = w.economy(side);
+                const auto after = eco.powerPercentAfter(power);
+                if (after < 100 && eco.powerPercent >= 100) {
+                    const char* warning = w.radarActive(side) ? "Radar offline" : "Low power";
+                    lines.push_back({std::to_string(eco.powerPercent) + "% -> " + std::to_string(after) + "%  " + tr(warning), UiSkin::kWarn});
+                } else {
+                    lines.push_back({std::string(tr(power < 0 ? "Output" : "Demand")) + "  " + std::to_string(std::abs(power)), hint});
+                }
+            }
             appendBuildingStats(lines, w, it.type);
             showUnlocks(w.buildingUnlocks(side, it.type));
             bool listedFactory = false;
@@ -708,11 +719,6 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 listedFactory = true;
                 lines.push_back({unitName(w, t), good, sprites_.get(templates.firstUnitIconFrame + t, owner.house)});
             }
-            const int power = building.powerConsumption;
-            const auto eco = w.economy(side);
-            const auto after = eco.powerPercentAfter(power);
-            lines.push_back({trf("Power after construction: %u%% -> %u%%", eco.powerPercent, after), after < 100 ? UiSkin::kBad : good});
-            if (power) lines.push_back({std::string(power < 0 ? tr("Output") : tr("Demand")) + "  " + std::to_string(std::abs(power)), hint});
             if (q.active && q.type == it.type) {
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});
                 else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), hint});

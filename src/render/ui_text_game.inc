@@ -68,3 +68,5 @@
 {"Power after construction: %u%% -> %u%%", "Énergie après construction : %u%% -> %u%%", "Strom nach dem Bau: %u%% -> %u%%", "Energía tras construir: %u%% -> %u%%", "Энергия после постройки: %u%% -> %u%%"},
 {"Enables radar at 100% power or more", "Active le radar dès 100 % d’énergie", "Aktiviert Radar ab 100 % Strom", "Activa el radar con un 100 % de energía o más", "Включает радар при энергии от 100%"},
 {"Produces", "Produit", "Produziert", "Produce", "Производит"},
+{"Radar offline", "Radar hors ligne", "Radar offline", "Radar sin conexión", "Радар отключится"},
+{"Low power", "Énergie insuffisante", "Zu wenig Energie", "Energía insuficiente", "Мало энергии"},
