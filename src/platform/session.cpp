@@ -4442,6 +4442,52 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             skin_->label(mark, badge.x + (bw - tw) * 0.5f, badge.y, render::Colour{255, 210, 120, 255}, ts, true);
         }
 
+        // Selected refinery: draw animated amber links to own live harvesters.
+        if (b.selected && bt.specialBehavior == game::building_behaviour::kRefinery) {
+            const float clipMaxX = float(viewW_) + 24.0f, clipMaxY = float(viewH_) + 24.0f;
+            auto clipSeg = [&](float x0, float y0, float x1, float y1, float& t0, float& t1) {
+                const float dx = x1 - x0, dy = y1 - y0;
+                t0 = 0.0f; t1 = 1.0f;
+                auto edge = [&](float p, float q) {
+                    if (p == 0.0f) return q >= 0.0f;
+                    const float u = q / p;
+                    if (p < 0.0f) { if (u > t1) return false; if (u > t0) t0 = u; }
+                    else { if (u < t0) return false; if (u < t1) t1 = u; }
+                    return true;
+                };
+                return edge(-dx, x0 + 24.0f) && edge(dx, clipMaxX - x0) && edge(-dy, y0 + 24.0f) && edge(dy, clipMaxY - y0);
+            };
+            SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+            for (int ui = me.firstUnit; ui >= 0; ui = me.nextObject(ui)) {
+                const auto& u = me.units[std::size_t(ui)];
+                if (!u.alive || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded)) continue;
+                if (T.units[u.type].specialBehavior != game::behaviour::kHarvester) continue;
+                float hx = 0, hy = 0;
+                if (!projectWorld(float(game::fixToPixel(u.posX)), float(game::fixToPixel(u.posY)), hx, hy)) continue;
+                const float dx = sx - hx, dy = sy - hy;
+                const float dist = std::hypot(dx, dy);
+                if (dist < 16.0f) continue;
+                float ct0 = 0.0f, ct1 = 1.0f;
+                if (!clipSeg(hx, hy, sx, sy, ct0, ct1) || ct1 <= ct0) continue;
+                const bool returning = u.state == game::UnitState::MovingToRefinery || u.state == game::UnitState::EnteringRefinery ||
+                                       u.state == game::UnitState::UnloadingSpice || u.byte29 >= 7;
+                const Uint8 alpha = returning ? Uint8(165 + 55 * pulse) : 115;
+                SDL_SetRenderDrawColor(r_, 255, returning ? 205 : 175, returning ? 95 : 65, alpha);
+                const float ux = dx / dist, uy = dy / dist;
+                const float dash = 9.0f, period = 16.0f;
+                const float phase = std::fmod(float(nowMs) * (returning ? 0.06f : 0.03f), period);
+                const float visStart = ct0 * dist, visEnd = ct1 * dist;
+                const float baseD = phase + std::floor((visStart - phase) / period) * period;
+                const int maxSteps = std::min(1024, int(std::ceil((visEnd - baseD) / period)) + 1);
+                for (int step = 0; step < maxSteps; ++step) {
+                    const float d = baseD + float(step) * period;
+                    if (d >= visEnd) break;
+                    const float d0 = std::max(visStart, d), d1 = std::min(visEnd, d + dash);
+                    if (d1 > d0) SDL_RenderLine(r_, hx + ux * d0, hy + uy * d0, hx + ux * d1, hy + uy * d1);
+                }
+            }
+        }
+
         // Slim production progress bar on the active primary factory / construction yard.
         if (b.flags & 0x80) {
             float prog = -1.0f;
