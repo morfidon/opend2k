@@ -3109,6 +3109,7 @@ void Session::handleEvent(const SDL_Event& ev) {
                     idleArmyCursor_ = pick;
                     deselectAll();
                     me.units[std::size_t(pick)].selected = true;
+                    unitLocator_ = {playerSide_, pick, me.units[std::size_t(pick)].bornTick, SDL_GetTicks()};
                     glideViewOn(float(game::fixToPixel(me.units[std::size_t(pick)].posX)),
                                 float(game::fixToPixel(me.units[std::size_t(pick)].posY)));
                 }
@@ -3150,6 +3151,7 @@ void Session::handleEvent(const SDL_Event& ev) {
                     idleHarvCursor_ = pick;
                     deselectAll();
                     me.units[std::size_t(pick)].selected = true;
+                    unitLocator_ = {playerSide_, pick, me.units[std::size_t(pick)].bornTick, SDL_GetTicks()};
                     glideViewOn(float(game::fixToPixel(me.units[std::size_t(pick)].posX)),
                                 float(game::fixToPixel(me.units[std::size_t(pick)].posY)));
                 }
@@ -5281,20 +5283,28 @@ void Session::drawIdleHarvesterBadge(const game::World& world) {
         if (!u.alive || u.state != game::UnitState::Idle || (u.flags & game::unit_flags::kExcluded)) continue;
         if (T.units[u.type].specialBehavior == game::behaviour::kHarvester) ++idleCount;
     }
-    if (idleCount == 0) return;
+    if (idleCount == 0) { lastIdleHarvCount_ = 0; return; }
+    const Uint64 nowMs = SDL_GetTicks();
+    if (idleCount > lastIdleHarvCount_) idleHarvPopMs_ = nowMs;
+    lastIdleHarvCount_ = idleCount;
+    const float pop = (idleHarvPopMs_ > 0 && nowMs >= idleHarvPopMs_ && nowMs - idleHarvPopMs_ < 260)
+                          ? std::sin((float(nowMs - idleHarvPopMs_) / 260.0f) * 3.14159265f)
+                          : 0.0f;
 
     const std::string label = render::trf("IDLE HARV: %d", idleCount);
     const float ts = skin_->ts() * 0.92f;
     const float tw = skin_->textW(label, ts, true), th = skin_->textH(ts);
     const float padX = skin_->px(6.0f);
-    const SDL_FRect rc{std::round(skin_->px(79.0f)), std::round(skin_->px(3.0f)), std::round(tw + 2 * padX),
-                       std::round(skin_->px(17.0f))};
+    const float extra = pop * skin_->px(2.0f);
+    const SDL_FRect rc{std::round(skin_->px(79.0f) - extra), std::round(skin_->px(3.0f) - extra * 0.5f),
+                       std::round(tw + 2 * padX + 2 * extra), std::round(skin_->px(17.0f) + extra)};
     idleHarvRect_ = rc;
     const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
-    const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.008f);
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.008f);
     skin_->fill(rc, hot ? render::Colour{64, 42, 16, 240} : render::Colour{34, 22, 12, 225});
-    skin_->outline(rc, render::Colour{255, 192, 72, Uint8(130 + 120 * pulse)}, std::max(1.0f, skin_->px(1.1f)));
-    skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f,
+    skin_->outline(rc, render::Colour{255, Uint8(192 + 50 * pop), Uint8(72 + 90 * pop), Uint8(std::min(255, int(130 + 120 * pulse + 90 * pop)))},
+                   std::max(1.0f, skin_->px(1.1f + 0.5f * pop)));
+    skin_->label(label, rc.x + padX + extra, rc.y + (rc.h - th) * 0.5f,
                  hot ? render::Colour{255, 242, 195, 255} : render::UiSkin::kWarn, ts, true);
 }
 
@@ -5415,7 +5425,13 @@ void Session::drawIdleArmyBadge(const game::World& world) {
             ut.specialBehavior != game::behaviour::kDeathHand)
             ++idleCount;
     }
-    if (idleCount == 0) return;
+    if (idleCount == 0) { lastIdleArmyCount_ = 0; return; }
+    const Uint64 nowMs = SDL_GetTicks();
+    if (idleCount > lastIdleArmyCount_) idleArmyPopMs_ = nowMs;
+    lastIdleArmyCount_ = idleCount;
+    const float pop = (idleArmyPopMs_ > 0 && nowMs >= idleArmyPopMs_ && nowMs - idleArmyPopMs_ < 260)
+                          ? std::sin((float(nowMs - idleArmyPopMs_) / 260.0f) * 3.14159265f)
+                          : 0.0f;
 
     const std::string label = render::trf("IDLE UNITS: %d", idleCount);
     const float ts = skin_->ts() * 0.9f;
@@ -5426,13 +5442,16 @@ void Session::drawIdleArmyBadge(const game::World& world) {
     if (specialPillRect_.w > 0) x0 = std::max(x0, specialPillRect_.x + specialPillRect_.w + skin_->px(5.0f));
     const float pillW = std::round(tw + 2 * padX);
     if (x0 + pillW > float(viewW_) - skin_->px(200.0f)) return;
-    const SDL_FRect rc{std::round(x0), std::round(skin_->px(3.0f)), pillW, std::round(skin_->px(17.0f))};
+    const float extra = pop * skin_->px(2.0f);
+    const SDL_FRect rc{std::round(x0 - extra), std::round(skin_->px(3.0f) - extra * 0.5f),
+                       std::round(pillW + 2 * extra), std::round(skin_->px(17.0f) + extra)};
     idleArmyRect_ = rc;
     const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
     skin_->fill(rc, hot ? render::Colour{48, 36, 22, 238} : render::Colour{26, 20, 14, 215});
     const render::Colour ac = skin_->accent();
-    skin_->outline(rc, hot ? render::UiSkin::kGold : render::Colour{ac.r, ac.g, ac.b, 190}, std::max(1.0f, skin_->px(1.0f)));
-    skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f, hot ? render::UiSkin::kGold : render::UiSkin::kSand, ts, true);
+    skin_->outline(rc, (hot || pop > 0.2f) ? render::UiSkin::kGold : render::Colour{ac.r, ac.g, ac.b, 190},
+                   std::max(1.0f, skin_->px(1.0f + 0.5f * pop)));
+    skin_->label(label, rc.x + padX + extra, rc.y + (rc.h - th) * 0.5f, hot ? render::UiSkin::kGold : render::UiSkin::kSand, ts, true);
 }
 
 // Alert history (not original; render/alert_log.hpp): the latest located alerts stacked at the
@@ -6330,6 +6349,43 @@ void Session::renderFrame(Ui& ui) {
     if (!paused_) orderFeedback_.update(frameDt);
     drawWeaponRanges(world, cam);
     drawSuperweaponReticle(cam);
+    // Golden locator ring following the unit jumped to via an Idle Harvester / Idle Units badge (~950 ms).
+    if (!classic && unitLocator_.sinceMs > 0 && unitLocator_.side >= 0 && unitLocator_.side < int(world.sides().size())) {
+        const Uint64 locNow = SDL_GetTicks();
+        const Uint64 age = locNow >= unitLocator_.sinceMs ? locNow - unitLocator_.sinceMs : 9999;
+        const auto& s = world.sides()[std::size_t(unitLocator_.side)];
+        if (age >= 950 || unitLocator_.index < 0 || unitLocator_.index >= int(s.units.size()) ||
+            !s.units[std::size_t(unitLocator_.index)].alive ||
+            s.units[std::size_t(unitLocator_.index)].bornTick != unitLocator_.bornTick) {
+            unitLocator_.sinceMs = 0;
+        } else {
+            const auto& u = s.units[std::size_t(unitLocator_.index)];
+            const float wx = float(game::fixToPixel(u.posX)), wy = float(game::fixToPixel(u.posY));
+            float sx = 0.0f, sy = 0.0f;
+            bool ok = false;
+            if (view3d()) ok = view3d()->worldToScreen(wx, wy, 2.0f, sx, sy) && std::isfinite(sx) && std::isfinite(sy);
+            else { sx = (wx - cam.x) * cam.zoom; sy = (wy - cam.y) * cam.zoom; ok = true; }
+            if (ok) {
+                const float uFrac = float(age) / 950.0f;
+                const float fade = 1.0f - uFrac;
+                const float scale = view3d() ? ppp_ : cam.zoom;
+                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                for (int w = 0; w < 2; ++w) {
+                    const float p = std::fmod(uFrac * 2.0f + float(w) * 0.5f, 1.0f);
+                    const float ease = 1.0f - (1.0f - p) * (1.0f - p);
+                    const float rx = (34.0f - 20.0f * ease) * scale;
+                    const float ry = rx * 0.72f;
+                    SDL_FPoint ring[25];
+                    for (int ri = 0; ri <= 24; ++ri) {
+                        const float a = float(ri) * 6.2831853f / 24.0f;
+                        ring[ri] = {sx + rx * std::cos(a), sy + ry * std::sin(a)};
+                    }
+                    SDL_SetRenderDrawColor(r_, 255, 224, 110, Uint8(std::clamp(int((1.0f - p) * fade * 255.0f), 0, 255)));
+                    SDL_RenderLines(r_, ring, 25);
+                }
+            }
+        }
+    }
     drawStatusOverlays(world, cam);
     drawKillPopups(world, cam);
     drawWormWarnings(world, cam);

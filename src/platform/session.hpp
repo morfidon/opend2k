@@ -744,6 +744,16 @@ private:
     Uint64 radarBootMs_ = 0;
     Uint64 minimapJumpMs_ = 0;
     float minimapJumpWx_ = 0.0f, minimapJumpWy_ = 0.0f;
+    int lastIdleHarvCount_ = 0;
+    Uint64 idleHarvPopMs_ = 0;
+    int lastIdleArmyCount_ = 0;
+    Uint64 idleArmyPopMs_ = 0;
+    struct UnitLocator {
+        int side = -1;
+        int index = -1;
+        std::uint32_t bornTick = 0;
+        Uint64 sinceMs = 0;
+    } unitLocator_;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};
