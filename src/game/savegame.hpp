@@ -19,8 +19,10 @@
 // 64-bit), so adding a member to Unit/Side/World/... without updating savegame.cpp fails to
 // compile. Determinism round trips (tests/game_test.cpp, --simtest) check the result.
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -79,7 +81,13 @@ public:
 
 private:
     void le(std::uint64_t v, int n) {
-        for (int i = 0; i < n; ++i) buf_.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        const std::size_t at = buf_.size();
+        buf_.resize(at + static_cast<std::size_t>(n));
+        if constexpr (std::endian::native == std::endian::little) {
+            std::memcpy(buf_.data() + at, &v, static_cast<std::size_t>(n));
+        } else {
+            for (int i = 0; i < n; ++i) buf_[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+        }
     }
     std::vector<std::uint8_t> buf_;
 };
@@ -112,7 +120,12 @@ private:
     std::uint64_t le(int n) {
         need(static_cast<std::size_t>(n));
         std::uint64_t v = 0;
-        for (int i = 0; i < n; ++i) v |= std::uint64_t(d_[pos_++]) << (8 * i);
+        if constexpr (std::endian::native == std::endian::little) {
+            std::memcpy(&v, d_.data() + pos_, static_cast<std::size_t>(n));
+            pos_ += static_cast<std::size_t>(n);
+        } else {
+            for (int i = 0; i < n; ++i) v |= std::uint64_t(d_[pos_++]) << (8 * i);
+        }
         return v;
     }
     std::span<const std::uint8_t> d_;

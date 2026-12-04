@@ -90,6 +90,7 @@ struct AiController {
     // ---- raw CAI access (writes past the 7608 bytes spill into the next side's CAI object, as
     // in the original's contiguous gAIArray; past side 7 they are dropped) ----
     std::uint8_t* p(std::ptrdiff_t off) {
+        if (static_cast<std::size_t>(off) <= kAiSize - 4) return a.raw.data() + off;
         static std::uint8_t sink[8];
         int sd = s;
         while (off >= static_cast<std::ptrdiff_t>(kAiSize)) { off -= kAiSize; ++sd; }
@@ -620,22 +621,24 @@ void AiController::commence(int g) {
 const Building* AiController::bestBuilding(int tside, int x, int y, float weight) {
     Side& ts = w.sides_[tside & 7];
     struct Cand { float pri; std::uint32_t dist; int idx; };
-    std::vector<Cand> c;
+    std::array<Cand, 199> c;
+    std::size_t cn = 0;
     std::uint32_t minD = 0xffffffff, maxD = 0;
     for (int i = ts.firstBuilding; i != -1; i = ts.nextObject(i)) {
         const Building& b = ts.buildings[i];
         const double f = randFactorUnsigned(B(0xf6c), 0x2d7) * F(0x121c + b.type * 4);
         const float pri = static_cast<float>(f);
-        if (fpuC3(f, 0.0) || c.size() >= 199) continue;
+        if (fpuC3(f, 0.0) || cn >= c.size()) continue;
         const int dx = (x & 0xff) - posTile(b.posX), dy = (y & 0xff) - posTile(b.posY);
         const std::uint32_t d = x87Ftol(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
         if (d < minD) minD = d;
         if (maxD < d) maxD = d;
-        c.push_back({pri, d, b.index});
+        c[cn++] = {pri, d, b.index};
     }
     float best = 0.0f;
     const Building* r = nullptr;
-    for (const Cand& k : c) {
+    for (std::size_t ci = 0; ci < cn; ++ci) {
+        const Cand& k = c[ci];
         const double v = static_cast<double>(maxD - k.dist) * weight * F(0xf64) + k.pri;
         if (fpuC0(v, best) || fpuC3(v, best)) continue;
         best = static_cast<float>(v);

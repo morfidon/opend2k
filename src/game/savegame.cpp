@@ -433,8 +433,15 @@ template <class T> void OutAr::one(T& v) {
         w.f32(v);
     } else if constexpr (std::is_integral_v<T>) {
         using U = std::make_unsigned_t<T>;
-        const auto u = static_cast<std::uint64_t>(static_cast<U>(v));
-        for (std::size_t i = 0; i < sizeof(T); ++i) w.u8(static_cast<std::uint8_t>(u >> (8 * i)));
+        const U u = static_cast<U>(v);
+        if constexpr (sizeof(T) == 1) w.u8(static_cast<std::uint8_t>(u));
+        else if constexpr (sizeof(T) == 2) w.u16(static_cast<std::uint16_t>(u));
+        else if constexpr (sizeof(T) == 4) w.u32(static_cast<std::uint32_t>(u));
+        else if constexpr (sizeof(T) == 8) w.u64(static_cast<std::uint64_t>(u));
+        else {
+            const auto wide = static_cast<std::uint64_t>(u);
+            for (std::size_t i = 0; i < sizeof(T); ++i) w.u8(static_cast<std::uint8_t>(wide >> (8 * i)));
+        }
     } else if constexpr (IsStdArray<T>::value) {
         if constexpr (std::is_same_v<typename T::value_type, std::uint8_t>) w.bytes(v.data(), v.size());
         else for (auto& e : v) one(e);
@@ -449,6 +456,8 @@ template <class T> void OutAr::one(T& v) {
 template <class T, class F> void OutAr::slots(std::vector<T>& v, F makeDefault) {
     w.u32(static_cast<std::uint32_t>(v.size()));
     SaveWriter a, b;
+    a.data().reserve(512);
+    b.data().reserve(512);
     OutAr oa{a}, ob{b};
     oa.sync = ob.sync = sync;
     for (std::size_t i = 0; i < v.size(); ++i) {
@@ -499,7 +508,13 @@ template <class T> void InAr::one(T& v) {
         v = r.f32();
     } else if constexpr (std::is_integral_v<T>) {
         std::uint64_t u = 0;
-        for (std::size_t i = 0; i < sizeof(T); ++i) u |= std::uint64_t(r.u8()) << (8 * i);
+        if constexpr (sizeof(T) == 1) u = r.u8();
+        else if constexpr (sizeof(T) == 2) u = r.u16();
+        else if constexpr (sizeof(T) == 4) u = r.u32();
+        else if constexpr (sizeof(T) == 8) u = r.u64();
+        else {
+            for (std::size_t i = 0; i < sizeof(T); ++i) u |= std::uint64_t(r.u8()) << (8 * i);
+        }
         v = static_cast<T>(static_cast<std::make_unsigned_t<T>>(u));
     } else if constexpr (IsStdArray<T>::value) {
         if constexpr (std::is_same_v<typename T::value_type, std::uint8_t>) r.bytes(v.data(), v.size());
