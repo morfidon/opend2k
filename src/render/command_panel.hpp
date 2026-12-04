@@ -73,12 +73,24 @@ private:
     float armyHeight() const { return army_.empty() ? 0.f : 23.f; }
     SDL_FRect armyRect(int slot) const;
 
+    struct CreditPopup {
+        int delta = 0;
+        Uint64 bornMs = 0;
+    };
+
     UiSkin& skin_;
     float panelX_ = 0;
     int outW_ = 0, outH_ = 0;
     int pressed_ = -1;
     float upgradePulse_ = -1;
     bool timerShown_ = false;
+    int lastCreditsSide_ = -1;
+    int lastCredits_ = 0;
+    float shownCredits_ = -1.0f;
+    Uint64 lastTopBarMs_ = 0;
+    int pendingDelta_ = 0;
+    Uint64 pendingDeltaMs_ = 0;
+    std::vector<CreditPopup> creditPopups_;
 };
 
 }  // namespace d2k::render

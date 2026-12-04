@@ -177,7 +177,47 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
                  tr("OPTIONS"));
 
     // Credits (FUN_004254a0): CashReal + SpiceReal clamped to 9999999.
+    // Smoothly rolls displayed digits and spawns brief floating +/- delta popups on notable income/spending.
     const auto eco = w.economy(side);
+    const int actualCredits = std::clamp(eco.credits, 0, 9999999);
+    const Uint64 now = SDL_GetTicks();
+    const float dt = lastTopBarMs_ == 0 ? 0.0f : std::clamp(float(now >= lastTopBarMs_ ? now - lastTopBarMs_ : 0) * 0.001f, 0.0f, 0.05f);
+    lastTopBarMs_ = now;
+    if (lastCreditsSide_ != side || shownCredits_ < 0.0f) {
+        lastCreditsSide_ = side;
+        lastCredits_ = actualCredits;
+        shownCredits_ = float(actualCredits);
+        pendingDelta_ = 0;
+        pendingDeltaMs_ = now;
+        creditPopups_.clear();
+    } else {
+        const int diff = actualCredits - lastCredits_;
+        lastCredits_ = actualCredits;
+        if (diff != 0) {
+            // Coalesce same-sign ticks (e.g. harvester unload or factory drain) before emitting a popup.
+            if (pendingDelta_ != 0 && ((pendingDelta_ > 0) != (diff > 0))) {
+                if (std::abs(pendingDelta_) >= 50) {
+                    if (creditPopups_.size() >= 4) creditPopups_.erase(creditPopups_.begin());
+                    creditPopups_.push_back({pendingDelta_, now});
+                }
+                pendingDelta_ = 0;
+            }
+            if (pendingDelta_ == 0) pendingDeltaMs_ = now;
+            pendingDelta_ += diff;
+        }
+        if (pendingDelta_ != 0 && now >= pendingDeltaMs_ &&
+            ((now - pendingDeltaMs_ >= 280 && std::abs(pendingDelta_) >= 50) || std::abs(pendingDelta_) >= 300)) {
+            if (creditPopups_.size() >= 4) creditPopups_.erase(creditPopups_.begin());
+            creditPopups_.push_back({pendingDelta_, now});
+            pendingDelta_ = 0;
+        }
+        if (dt > 0.0f) {
+            const float alpha = 1.0f - std::exp(-dt / 0.075f);
+            shownCredits_ += (float(actualCredits) - shownCredits_) * alpha;
+            if (std::abs(float(actualCredits) - shownCredits_) < 1.0f) shownCredits_ = float(actualCredits);
+        }
+    }
+
     const SDL_FRect c = creditsRect();
     skin_.well(c);
     const float cy = c.y + c.h / 2;
@@ -193,9 +233,37 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
         const int idx[6] = {0, 1, 2, 0, 2, 3};
         SDL_RenderGeometry(skin_.renderer(), nullptr, v, 4, idx, 6);
     }
-    const std::string cr = std::to_string(std::clamp(eco.credits, 0, 9999999));
+    const int displayCredits = std::clamp(int(std::lround(shownCredits_)), 0, 9999999);
+    const std::string cr = std::to_string(displayCredits);
     const float sc = skin_.ts() * 1.15f;
-    skin_.label(cr, c.x + c.w - skin_.px(5) - skin_.textW(cr, sc, true), cy - skin_.textH(sc) / 2, Colour{255, 214, 130, 255}, sc, true);
+    const float deltaSign = float(actualCredits) - shownCredits_;
+    const Colour numCol = deltaSign > 15.0f ? Colour{160, 245, 145, 255}
+                        : deltaSign < -15.0f ? Colour{255, 150, 120, 255}
+                                             : Colour{255, 214, 130, 255};
+    skin_.label(cr, c.x + c.w - skin_.px(5) - skin_.textW(cr, sc, true), cy - skin_.textH(sc) / 2, numCol, sc, true);
+
+    // Floating +/- credit popups beneath the credits box.
+    constexpr Uint64 kPopupLifeMs = 950;
+    creditPopups_.erase(
+        std::remove_if(creditPopups_.begin(), creditPopups_.end(),
+                       [now](const CreditPopup& p) { return now < p.bornMs || now - p.bornMs >= kPopupLifeMs; }),
+        creditPopups_.end());
+    for (std::size_t i = 0; i < creditPopups_.size(); ++i) {
+        const auto& p = creditPopups_[i];
+        const float u = float(now - p.bornMs) / float(kPopupLifeMs);
+        const float fade = u < 0.2f ? (u / 0.2f) : (1.0f - (u - 0.2f) / 0.8f);
+        const Uint8 a = Uint8(std::clamp(int(fade * 240.0f), 0, 240));
+        const std::string txt = (p.delta > 0 ? "+$" : "-$") + std::to_string(std::abs(p.delta));
+        const float psc = skin_.ts() * 0.95f;
+        const float tw = skin_.textW(txt, psc, true), th = skin_.textH(psc);
+        const float px = c.x + c.w - skin_.px(4) - tw;
+        const float py = c.y + c.h + skin_.px(3) + u * skin_.px(14) + float(i) * (th + skin_.px(1));
+        skin_.fill({std::round(px - skin_.px(3)), std::round(py - skin_.px(1)), std::round(tw + skin_.px(6)),
+                    std::round(th + skin_.px(2))},
+                   Colour{12, 10, 8, Uint8(a * 0.65f)});
+        const Colour tc = p.delta > 0 ? Colour{120, 245, 120, a} : Colour{255, 125, 100, a};
+        skin_.label(txt, px, py, tc, psc, true);
+    }
 
     // Power: a lamp (green / yellow / red like the power bar) and output / demand.
     const SDL_FRect p = powerRect();
