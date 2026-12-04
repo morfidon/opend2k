@@ -1152,7 +1152,8 @@ public:
     // false when the order was not queued.
     // ===================================================================================
     SideEconomy economy(int side) const;
-    std::int32_t credits(int side) const;     // CashReal + SpiceReal
+    std::int32_t credits(int side) const;
+    std::int32_t spendableCredits(int side) const;     // CashReal + SpiceReal
     bool radarActive(int side) const;         // an outpost and power >= 100 % (sidebar/minimap)
     // Sidebar contents right now (CSide icon lists, in sidebar order).
     std::vector<BuildOption> buildableBuildings(int side) const;

@@ -34,11 +34,16 @@ constexpr std::uint32_t kLeaving = 0x4000;    // done: fly off the map
 // =======================================================================================
 // Credits
 
+std::int32_t World::spendableCredits(int side) const {
+    const Side& s = sides_[side];
+    return s.cash + s.spiceDrip + s.cashDrip + s.spice;
+}
+
 // FUN_0046c720 "Spend": spice is used before cash; the change goes into the drips.
 bool World::spend(int side, std::int32_t amount) {
     Side& s = sides_[side];
     const std::int32_t sd = s.spiceDrip, sr = s.spice;
-    if (s.cash + sd + s.cashDrip + sr < amount) return false;
+    if (spendableCredits(side) < amount) return false;
     if (amount < sd + sr) {
         s.spiceDrip = sd - amount;
         return true;

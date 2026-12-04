@@ -651,9 +651,9 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             else lines = {{tr("PALACE"), gold}, {tr("Special weapons, launched when charged"), hint}};
             break;
         case Item::Purchase:
-            lines = {{tr("Purchase"), gold}, {trf("Order: %d / 6 units   $%d", w.starportPickedTotal(side), w.starportOrderValue(side)), gold}};
-            lines.push_back({w.starportBusy(side) ? tr("FRIGATE ON ITS WAY") : w.starportPickedTotal(side) ?
-                             tr("Dispatch the frigate with the reserved units") : tr("Pick units for the delivery first"), hint});
+            lines = {{tr("Purchase"), gold}, {trf("Order: %d / 6 units   $%d", w.starportPickedTotal(side), w.starportOrderValue(side)), UiSkin::kSand}};
+            if (w.starportBusy(side)) lines.push_back({tr("FRIGATE ON ITS WAY"), UiSkin::kWarn});
+            else if (!w.starportPickedTotal(side)) lines.push_back({tr("Pick units for the delivery first"), hint});
             break;
         case Item::Cancel: lines = {{tr("Cancel"), gold}, {trf("Refund reserved units: $%d", w.starportOrderValue(side)), hint}}; break;
         case Item::Upgrade: {
@@ -677,14 +677,16 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         }
         case Item::Port:
             lines.push_back({unitName(w, it.type), gold});
-            appendUnitStats(lines, w, it.type, true);
-            lines.push_back({"$" + std::to_string(it.cost) + "   " + trf("%d in stock", it.stock), gold});
-            lines.push_back({trf("Reserved: %d / 5   Cargo: %d / 6", it.ordered, w.starportPickedTotal(side)), hint});
-            if (w.starportBusy(side)) lines.push_back({tr("FRIGATE ON ITS WAY"), hint});
+            lines.push_back({"$" + std::to_string(it.cost) + "   " + trf("%d in stock", it.stock), it.stock ? UiSkin::kSand : UiSkin::kBad});
+            if (w.starportBusy(side)) lines.push_back({tr("FRIGATE ON ITS WAY"), UiSkin::kWarn});
             else {
-                if (it.available && it.ordered < 5) lines.push_back({tr("Left: pay and reserve one"), hint});
+                if (w.starportPickedTotal(side) >= 6) lines.push_back({tr("Cargo full"), UiSkin::kBad});
+                else if (it.ordered >= 5) lines.push_back({tr("Reserved: 5 / 5"), UiSkin::kBad});
+                else if (it.stock && w.spendableCredits(side) < it.cost)
+                    lines.push_back({trf("Short by $%d", it.cost - w.spendableCredits(side)), UiSkin::kBad});
                 if (it.ordered) lines.push_back({tr("Right: remove one for a refund"), hint});
             }
+            appendUnitStats(lines, w, it.type, true);
             break;
         case Item::Building: {
             maxX = std::min(maxX, power_.x - skin_.px(2));  // keep the preview meter visible beside the tooltip
