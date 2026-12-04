@@ -64,6 +64,8 @@ public:
     bool upgradesShown() const { return tab_ == Tab::Special && section_ == Section::Upgrades; }
     // Text.UIB for the unit / building names (Templates group names, case-insensitive).
     void setStrings(const formats::StringTable* t) { strings_ = t; }
+    // Reset transient presentation trackers (mission restart, save load, side switch).
+    void reset();
     // Hover tooltip for the mouse at (x, y) (call after draw(); nothing outside the panel).
     void drawTooltip(float x, float y, const game::World& w, int side, float maxX, float maxY);
     // True once when a click was rejected due to zero/insufficient credits (lets CommandPanel flash credits).
@@ -125,6 +127,14 @@ private:
         int deltaDir = 0;  // -1 cheaper, +1 costlier
         Uint64 changedMs = 0;
     };
+    struct UnlockTrack {
+        int key = -1;
+        Tab tab = Tab::Buildings;
+        Uint64 sinceMs = 0;
+    };
+    void updateUnlocks(const game::World& w, int side, Uint64 now);
+    float unlockGlowFor(int key, Uint64 now) const;
+    bool tabHasFreshUnlock(Tab t, Uint64 now) const;
 
     UiSkin& skin_;
     SpriteCache& sprites_;
@@ -155,6 +165,9 @@ private:
     std::vector<ReadyTrack> readyTracks_;
     int lastPortSide_ = -1;
     std::vector<PortPriceTrack> portPrices_;
+    int lastUnlockSide_ = -1;
+    std::vector<int> seenUnlockKeys_;
+    std::vector<UnlockTrack> freshUnlocks_;
     float contentH_ = 0, rowPitch_ = 0;
     int pressedArrow_ = -1;
     bool pressed_ = false;  // left button held on an item (pressed bezel while over it)

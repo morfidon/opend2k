@@ -397,6 +397,7 @@ void Session::resetPresentationTrackers() {
     prevSpecialReady_ = false;
     specialReadyMs_ = 0;
     specialReadyBanner_.clear();
+    if (sidebar_) sidebar_->reset();
 }
 
 void Session::createWorld() {

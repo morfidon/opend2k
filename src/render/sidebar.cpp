@@ -92,6 +92,68 @@ float Sidebar::cancelFlashFor(int key, Uint64 now) const {
     return 1.0f - elapsed / 240.0f;
 }
 
+void Sidebar::reset() {
+    readyTracks_.clear();
+    portPrices_.clear();
+    lastPortSide_ = -1;
+    lastPowerSide_ = -1;
+    lastActualLowPower_ = -1;
+    powerTransitionMs_ = 0;
+    shownPower_ = -1.0f;
+    clickPopKey_ = -1;
+    shakeKey_ = -1;
+    cancelFlashKey_ = -1;
+    insufficientFundsFlash_ = false;
+    lastUnlockSide_ = -1;
+    seenUnlockKeys_.clear();
+    freshUnlocks_.clear();
+}
+
+void Sidebar::updateUnlocks(const game::World& w, int side, Uint64 now) {
+    constexpr Uint64 kUnlockGlowMs = 2600;
+    if (lastUnlockSide_ != side) {
+        lastUnlockSide_ = side;
+        seenUnlockKeys_.clear();
+        freshUnlocks_.clear();
+        for (int ti = 0; ti < 4; ++ti) {
+            for (const auto& it : items(Tab(ti), w, side)) {
+                if (it.kind != Item::Building && it.kind != Item::Unit && it.kind != Item::Upgrade) continue;
+                seenUnlockKeys_.push_back(itemAnimKey(it.kind, it.type));
+            }
+        }
+        return;
+    }
+    freshUnlocks_.erase(
+        std::remove_if(freshUnlocks_.begin(), freshUnlocks_.end(),
+                       [now](const UnlockTrack& u) { return now < u.sinceMs || now - u.sinceMs >= kUnlockGlowMs; }),
+        freshUnlocks_.end());
+    for (int ti = 0; ti < 4; ++ti) {
+        for (const auto& it : items(Tab(ti), w, side)) {
+            if (it.kind != Item::Building && it.kind != Item::Unit && it.kind != Item::Upgrade) continue;
+            const int key = itemAnimKey(it.kind, it.type);
+            if (std::find(seenUnlockKeys_.begin(), seenUnlockKeys_.end(), key) == seenUnlockKeys_.end()) {
+                seenUnlockKeys_.push_back(key);
+                freshUnlocks_.push_back({key, Tab(ti), now});
+            }
+        }
+    }
+}
+
+float Sidebar::unlockGlowFor(int key, Uint64 now) const {
+    for (const auto& u : freshUnlocks_) {
+        if (u.key == key && now >= u.sinceMs && now - u.sinceMs < 2600)
+            return 1.0f - float(now - u.sinceMs) / 2600.0f;
+    }
+    return 0.0f;
+}
+
+bool Sidebar::tabHasFreshUnlock(Tab t, Uint64 now) const {
+    for (const auto& u : freshUnlocks_) {
+        if (u.tab == t && now >= u.sinceMs && now - u.sinceMs < 2600) return true;
+    }
+    return false;
+}
+
 void Sidebar::triggerCancelFlash(int key) {
     cancelFlashKey_ = key;
     cancelFlashMs_ = SDL_GetTicks();
@@ -510,6 +572,14 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         skin_.outline(rc, Colour{255, 96, 72, Uint8(std::clamp(int(cancelF * 230.0f), 0, 230))},
                       std::max(1.0f, skin_.px(1.3f)));
     }
+    // Golden "NEW UNLOCK" rim + gentle pulse when a tech/building unlocks this card.
+    const float unlockF = unlockGlowFor(animKey, now);
+    if (unlockF > 0.0f) {
+        const float pulse = 0.5f + 0.5f * std::sin(float(now) * 0.011f);
+        skin_.fill(ir, Colour{255, 224, 110, Uint8(std::clamp(int((20.0f + 42.0f * pulse) * unlockF), 0, 75))});
+        skin_.outline(rc, Colour{255, 226, 120, Uint8(std::clamp(int((145.0f + 110.0f * pulse) * unlockF), 0, 255))},
+                      std::max(1.0f, skin_.px(1.4f)));
+    }
 }
 
 void Sidebar::drawPower(unsigned percent, float dt) {
@@ -613,6 +683,13 @@ void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouse
             skin_.fill({b.x - 1, b.y - 1, b.w + 2, b.h + 2}, Colour{10, 30, 6, 255});
             skin_.fill(b, Colour{Uint8(30 + pulse), Uint8(170 + pulse), Uint8(30 + pulse), 255});
             skin_.label(n, b.x + (b.w - skin_.textW(n, ts, true)) / 2, b.y, Colour{255, 255, 255, 255}, ts, true);
+        } else if (!sel && tabHasFreshUnlock(t, SDL_GetTicks())) {
+            // Pulsing gold dot on another tab when new tech/units have just unlocked there.
+            const float p = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.012f);
+            const float dot = std::max(4.0f, std::round(skin_.px(4.5f)));
+            const SDL_FRect db{std::round(rc.x + rc.w - dot - skin_.px(1.0f)), std::round(rc.y + skin_.px(1.0f)), dot, dot};
+            skin_.fill({db.x - 1, db.y - 1, db.w + 2, db.h + 2}, Colour{24, 16, 6, 220});
+            skin_.fill(db, Colour{255, Uint8(210 + 40 * p), Uint8(90 + 70 * p), 255});
         }
     }
     // Sliding accent bar beneath the active tab.
@@ -734,6 +811,7 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         portPrices_.clear();
     }
     // Track Starport CHOAM market prices regardless of active tab or scroll visibility.
+    updateUnlocks(w, side, now);
     if (w.starportOpen(side)) {
         for (const auto& o : w.starportUnits(side)) {
             if (o.type < 0) continue;
