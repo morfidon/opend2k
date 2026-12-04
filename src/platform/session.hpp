@@ -756,6 +756,15 @@ private:
     } unitLocator_;
     Uint64 tacticalToggleMs_ = 0;
     bool tacticalWasPaused_ = false;
+    struct SellingTrack {
+        int index = -1;
+        int tileX = 0, tileY = 0;
+        int type = -1;
+        float wx = 0.0f, wy = 0.0f;
+        int refund = 0;
+    };
+    int sellingTrackSide_ = -1;
+    std::vector<SellingTrack> sellingTracked_;
     struct SellPopup {
         float wx = 0.0f, wy = 0.0f;
         int refund = 0;

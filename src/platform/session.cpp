@@ -2364,10 +2364,16 @@ void Session::orderFeedback(Feedback kind, float wx, float wy, int targetSide, i
         break;
     case Feedback::Patrol:
         if (original) orderFeedback_.addPuff(int(wx), int(wy));
-        else if (world_) orderFeedback_.addPatrol(*world_, playerSide_, wx, wy);
+        else if (world_ && !orderFeedback_.addPatrol(*world_, playerSide_, wx, wy)) {
+            orderFeedback_.addMove(wx, wy, false);
+            orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, false, false);
+        }
         break;
     case Feedback::RadarPatrol:
-        if (!original && world_) orderFeedback_.addPatrol(*world_, playerSide_, wx, wy);
+        if (!original && world_ && !orderFeedback_.addPatrol(*world_, playerSide_, wx, wy)) {
+            orderFeedback_.addMove(wx, wy, false);
+            orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, false, false);
+        }
         break;
     case Feedback::AttackUnit:
     case Feedback::AttackBuilding:
@@ -2939,31 +2945,10 @@ void Session::classicMapClick(float mx, float my) {
         return;
     }
     int bs = -1, bi = -1;
-    if (const game::Building* b = world.buildingAt(tx, ty, bs, bi)) {  // (a building on the tile: only it counts, as in 0x4433a0)
+    if (world.buildingAt(tx, ty, bs, bi)) {  // (a building on the tile: only it counts, as in 0x4433a0)
         if (bs != side) return;
-        if (cursorMode_ == 2) {
-            world.orderRepairBuilding(side, bi);
-        } else {
-            if (!classicUi() &&
-                !(b->flags & (game::building_flags::kBuildup | game::building_flags::kSelling | game::building_flags::kSold))) {
-                const auto& T = world.rules().templates->bin;
-                std::uint32_t v = world.buildingCost(b->type, 0, bs);
-                if (T.buildings[b->type].specialBehavior == game::building_behaviour::kRefinery) {
-                    const int harvType = T.groupIds[game::group_ids::kHarvester];
-                    const std::uint32_t hc = world.unitCost(harvType, bs);
-                    v = v > hc ? v - hc : 0;
-                }
-                const int refund = int(v >> 1);
-                if (refund > 0) {
-                    const auto& bt = T.buildings[b->type];
-                    const float cx = b->tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
-                    const float cy = b->tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
-                    if (sellPopups_.size() >= 8) sellPopups_.erase(sellPopups_.begin());
-                    sellPopups_.push_back({cx, cy, refund, SDL_GetTicks()});
-                }
-            }
-            world.orderSellBuilding(side, bi);
-        }
+        if (cursorMode_ == 2) world.orderRepairBuilding(side, bi);
+        else world.orderSellBuilding(side, bi);
         return;
     }
     if (cursorMode_ == 2) {  // own damaged vehicle with a repair pad: GenerateRepairSingleUnitOrder (nearest pad / carryall)
@@ -5251,6 +5236,47 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         }
     }
 
+    // Observe confirmed building sales (World::freeBuilding pays the refund when a selling building leaves the map).
+    if (sellingTrackSide_ != playerSide_) {
+        sellingTrackSide_ = playerSide_;
+        sellingTracked_.clear();
+        sellPopups_.clear();
+    }
+    for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
+        const auto& b = me.buildings[std::size_t(i)];
+        if (!b.alive || !(b.flags & (game::building_flags::kSelling | game::building_flags::kSold))) continue;
+        const bool already = std::any_of(sellingTracked_.begin(), sellingTracked_.end(), [&](const SellingTrack& t) {
+            return t.index == i && t.tileX == b.tileX && t.tileY == b.tileY && t.type == b.type;
+        });
+        if (already) continue;
+        std::uint32_t v = world.buildingCost(b.type, 0, playerSide_);
+        if (T.buildings[b.type].specialBehavior == game::building_behaviour::kRefinery) {
+            const int harvType = T.groupIds[game::group_ids::kHarvester];
+            const std::uint32_t hc = world.unitCost(harvType, playerSide_);
+            v = v > hc ? v - hc : 0;
+        }
+        const int refund = int(v >> 1);
+        if (refund <= 0) continue;
+        const auto& bt = T.buildings[b.type];
+        const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
+        const float cy = b.tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
+        sellingTracked_.push_back({i, b.tileX, b.tileY, b.type, cx, cy, refund});
+    }
+    for (auto it = sellingTracked_.begin(); it != sellingTracked_.end();) {
+        const bool stillPresent = it->index >= 0 && it->index < int(me.buildings.size()) &&
+                                  me.buildings[std::size_t(it->index)].alive &&
+                                  me.buildings[std::size_t(it->index)].tileX == it->tileX &&
+                                  me.buildings[std::size_t(it->index)].tileY == it->tileY &&
+                                  me.buildings[std::size_t(it->index)].type == it->type;
+        if (!stillPresent) {
+            if (sellPopups_.size() >= 8) sellPopups_.erase(sellPopups_.begin());
+            sellPopups_.push_back({it->wx, it->wy, it->refund, SDL_GetTicks()});
+            it = sellingTracked_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
     // Floating amber +$... refund popups rising from sold buildings.
     if (!sellPopups_.empty()) {
         const Uint64 sNow = SDL_GetTicks();
@@ -6423,38 +6449,42 @@ void Session::renderFrame(Ui& ui) {
     drawWeaponRanges(world, cam);
     drawSuperweaponReticle(cam);
     // Golden locator ring following the unit jumped to via an Idle Harvester / Idle Units badge (~950 ms).
-    if (!classic && unitLocator_.sinceMs > 0 && unitLocator_.side >= 0 && unitLocator_.side < int(world.sides().size())) {
+    if (!classic && unitLocator_.sinceMs > 0) {
         const Uint64 locNow = SDL_GetTicks();
         const Uint64 age = locNow >= unitLocator_.sinceMs ? locNow - unitLocator_.sinceMs : 9999;
-        const auto& s = world.sides()[std::size_t(unitLocator_.side)];
-        if (age >= 950 || unitLocator_.index < 0 || unitLocator_.index >= int(s.units.size()) ||
-            !s.units[std::size_t(unitLocator_.index)].alive ||
-            s.units[std::size_t(unitLocator_.index)].bornTick != unitLocator_.bornTick) {
+        if (unitLocator_.side != playerSide_ || unitLocator_.side < 0 || unitLocator_.side >= int(world.sides().size())) {
             unitLocator_.sinceMs = 0;
         } else {
-            const auto& u = s.units[std::size_t(unitLocator_.index)];
-            const float wx = float(game::fixToPixel(u.posX)), wy = float(game::fixToPixel(u.posY));
-            float sx = 0.0f, sy = 0.0f;
-            bool ok = false;
-            if (view3d()) ok = view3d()->worldToScreen(wx, wy, 2.0f, sx, sy) && std::isfinite(sx) && std::isfinite(sy);
-            else { sx = (wx - cam.x) * cam.zoom; sy = (wy - cam.y) * cam.zoom; ok = true; }
-            if (ok) {
-                const float uFrac = float(age) / 950.0f;
-                const float fade = 1.0f - uFrac;
-                const float scale = view3d() ? ppp_ : cam.zoom;
-                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-                for (int w = 0; w < 2; ++w) {
-                    const float p = std::fmod(uFrac * 2.0f + float(w) * 0.5f, 1.0f);
-                    const float ease = 1.0f - (1.0f - p) * (1.0f - p);
-                    const float rx = (34.0f - 20.0f * ease) * scale;
-                    const float ry = rx * 0.72f;
-                    SDL_FPoint ring[25];
-                    for (int ri = 0; ri <= 24; ++ri) {
-                        const float a = float(ri) * 6.2831853f / 24.0f;
-                        ring[ri] = {sx + rx * std::cos(a), sy + ry * std::sin(a)};
+            const auto& s = world.sides()[std::size_t(unitLocator_.side)];
+            if (age >= 950 || unitLocator_.index < 0 || unitLocator_.index >= int(s.units.size()) ||
+                !s.units[std::size_t(unitLocator_.index)].alive ||
+                s.units[std::size_t(unitLocator_.index)].bornTick != unitLocator_.bornTick) {
+                unitLocator_.sinceMs = 0;
+            } else {
+                const auto& u = s.units[std::size_t(unitLocator_.index)];
+                const float wx = float(game::fixToPixel(u.posX)), wy = float(game::fixToPixel(u.posY));
+                float sx = 0.0f, sy = 0.0f;
+                bool ok = false;
+                if (view3d()) ok = view3d()->worldToScreen(wx, wy, 2.0f, sx, sy) && std::isfinite(sx) && std::isfinite(sy);
+                else { sx = (wx - cam.x) * cam.zoom; sy = (wy - cam.y) * cam.zoom; ok = true; }
+                if (ok) {
+                    const float uFrac = float(age) / 950.0f;
+                    const float fade = 1.0f - uFrac;
+                    const float scale = view3d() ? ppp_ : cam.zoom;
+                    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                    for (int w = 0; w < 2; ++w) {
+                        const float p = std::fmod(uFrac * 2.0f + float(w) * 0.5f, 1.0f);
+                        const float ease = 1.0f - (1.0f - p) * (1.0f - p);
+                        const float rx = (34.0f - 20.0f * ease) * scale;
+                        const float ry = rx * 0.72f;
+                        SDL_FPoint ring[25];
+                        for (int ri = 0; ri <= 24; ++ri) {
+                            const float a = float(ri) * 6.2831853f / 24.0f;
+                            ring[ri] = {sx + rx * std::cos(a), sy + ry * std::sin(a)};
+                        }
+                        SDL_SetRenderDrawColor(r_, 255, 224, 110, Uint8(std::clamp(int((1.0f - p) * fade * 255.0f), 0, 255)));
+                        SDL_RenderLines(r_, ring, 25);
                     }
-                    SDL_SetRenderDrawColor(r_, 255, 224, 110, Uint8(std::clamp(int((1.0f - p) * fade * 255.0f), 0, 255)));
-                    SDL_RenderLines(r_, ring, 25);
                 }
             }
         }

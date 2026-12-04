@@ -53,32 +53,36 @@ void OrderFeedback::addAttackMove(float wx, float wy) {
     markers_.push_back(m);
 }
 
-void OrderFeedback::addPatrol(const game::World& w, int side, float destX, float destY) {
+bool OrderFeedback::addPatrol(const game::World& w, int side, float destX, float destY) {
+    if (side < 0 || side >= int(w.sides().size())) return false;
+    const auto& s = w.sides()[std::size_t(side)];
+    const auto group = w.orderGroup(side);
+    double sx = 0.0, sy = 0.0;
+    int count = 0;
+    for (int idx : group) {
+        if (idx < 0 || idx >= int(s.units.size())) continue;
+        const auto& u = s.units[std::size_t(idx)];
+        if (!u.alive || u.state == game::UnitState::Dead) continue;
+        // Match World::processAttackMoveOrder: unarmed units and aircraft convert patrol to plain Move.
+        const auto& t = w.unitTemplate(u);
+        const bool aircraft = t.specialBehavior == game::behaviour::kCarryall ||
+                              t.specialBehavior == game::behaviour::kOrnithopter ||
+                              t.specialBehavior == game::behaviour::kFrigate ||
+                              t.specialBehavior == game::behaviour::kDeathHand;
+        if (t.primaryWeapon == -1 || aircraft || (u.flags & game::unit_flags::kFlying)) continue;
+        sx += double(game::fixToPixel(u.posX));
+        sy += double(game::fixToPixel(u.posY));
+        ++count;
+    }
+    if (count == 0) return false;
     Marker m;
     m.kind = Marker::Patrol;
     m.x = destX;
     m.y = destY;
-    m.x0 = destX;
-    m.y0 = destY;
-    if (side >= 0 && side < int(w.sides().size())) {
-        const auto& s = w.sides()[std::size_t(side)];
-        const auto group = w.orderGroup(side);
-        double sx = 0.0, sy = 0.0;
-        int count = 0;
-        for (int idx : group) {
-            if (idx < 0 || idx >= int(s.units.size())) continue;
-            const auto& u = s.units[std::size_t(idx)];
-            if (!u.alive || u.state == game::UnitState::Dead) continue;
-            sx += double(game::fixToPixel(u.posX));
-            sy += double(game::fixToPixel(u.posY));
-            ++count;
-        }
-        if (count > 0) {
-            m.x0 = float(sx / double(count));
-            m.y0 = float(sy / double(count));
-        }
-    }
+    m.x0 = float(sx / double(count));
+    m.y0 = float(sy / double(count));
     markers_.push_back(m);
+    return true;
 }
 
 void OrderFeedback::addScatter(float wx, float wy) {

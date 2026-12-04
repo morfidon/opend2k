@@ -43,12 +43,14 @@ void CommandPanel::updateArmy(const game::World& w, int side) {
     std::array<std::int64_t, formats::kMaxUnitTypes> hpSum{}, hpMax{};
     const auto& owner = w.sides()[side];
     const auto& T = w.rules().templates->bin;
+    std::vector<ArmyUnitSample> curUnits;
     for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
         const auto& u = owner.units[i];
         if (u.selected && u.state != game::UnitState::Dead && u.type < counts.size()) {
             ++counts[u.type];
             hpSum[u.type] += std::max(0, int(u.health));
             hpMax[u.type] += std::max(1, int(T.units[u.type].hitPoints));
+            curUnits.push_back({i, int(u.type), u.bornTick, int(u.health)});
         }
     }
     army_.clear();
@@ -60,20 +62,29 @@ void CommandPanel::updateArmy(const game::World& w, int side) {
     const Uint64 nowMs = SDL_GetTicks();
     if (lastArmySide_ != side || army_.empty()) {
         lastArmySide_ = side;
+        armyUnits_.clear();
         armyHp_.clear();
     } else {
-        for (const auto& g : army_) {
+        auto markDmg = [&](int type) {
             auto it = std::find_if(armyHp_.begin(), armyHp_.end(),
-                                   [&](const ArmyHpTrack& t) { return t.type == g.type; });
-            if (it == armyHp_.end()) {
-                armyHp_.push_back({g.type, g.count, g.hpFrac, 0});
-            } else {
-                if (g.count < it->lastCount || (g.count == it->lastCount && g.hpFrac < it->lastHpFrac - 0.015f))
-                    it->dmgMs = nowMs;
-                it->lastCount = g.count;
-                it->lastHpFrac = g.hpFrac;
+                                   [type](const ArmyHpTrack& t) { return t.type == type; });
+            if (it == armyHp_.end()) armyHp_.push_back({type, nowMs});
+            else it->dmgMs = nowMs;
+        };
+        for (const auto& prev : armyUnits_) {
+            auto curIt = std::find_if(curUnits.begin(), curUnits.end(), [&](const ArmyUnitSample& c) {
+                return c.index == prev.index && c.bornTick == prev.bornTick;
+            });
+            if (curIt != curUnits.end()) {
+                if (curIt->health < prev.health) markDmg(prev.type);
+            } else if (prev.index >= 0 && prev.index < int(owner.units.size())) {
+                // Only count as a casualty if the previously selected unit actually died (not merely deselected).
+                const auto& u = owner.units[std::size_t(prev.index)];
+                const bool died = !u.alive || u.bornTick != prev.bornTick || u.state == game::UnitState::Dead;
+                if (died) markDmg(prev.type);
             }
         }
+        armyUnits_ = std::move(curUnits);
         // Drop types no longer in the selection so re-selecting them later starts fresh.
         armyHp_.erase(
             std::remove_if(armyHp_.begin(), armyHp_.end(), [&](const ArmyHpTrack& t) {

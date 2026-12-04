@@ -43,7 +43,7 @@ public:
     // Modern markers.
     void addMove(float wx, float wy, bool attackGround);
     void addAttackMove(float wx, float wy);  // not original: an orange ring at the attack-move target
-    void addPatrol(const game::World& w, int side, float destX, float destY);  // not original: ping-pong patrol path
+    bool addPatrol(const game::World& w, int side, float destX, float destY);  // not original: ping-pong patrol path (false if none can patrol)
     void addScatter(float wx, float wy);     // not original: outward scatter burst arrows
     void addOrderLines(const game::World& w, int side, float destX, float destY, bool attackGround, bool attackMove);
     void addAttackUnit(int side, int index);

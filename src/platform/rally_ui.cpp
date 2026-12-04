@@ -50,10 +50,8 @@ bool rallyClick(game::World& w, int side, int wx, int wy) {
     const game::Building& b = w.sides()[static_cast<std::size_t>(side)].buildings[bi];
     if (onFactory(w, b, wx, wy)) {
         w.orderClearRallyPoint(side, bi);
-        gRallyStamp = {};
     } else if (w.inBounds(wx >> 5, wy >> 5)) {
         w.orderSetRallyPoint(side, bi, wx >> 5, wy >> 5);
-        gRallyStamp = {side, bi, wx >> 5, wy >> 5, SDL_GetTicks()};
     }
     return true;
 }

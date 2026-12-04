@@ -443,21 +443,10 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         if (!it.available) skin_.fill(ir, Colour{0, 0, 0, 140});
         if (it.ordered) cornerText("x" + std::to_string(it.ordered), true, false, UiSkin::kGood);
         cornerText(std::to_string(it.stock) + " " + tr("LEFT"), false, false, UiSkin::kSand);
-        if (lastPortSide_ != side) {
-            lastPortSide_ = side;
-            portPrices_.clear();
-        }
         auto pit = std::find_if(portPrices_.begin(), portPrices_.end(),
                                 [&](const PortPriceTrack& p) { return p.type == it.type; });
-        if (pit == portPrices_.end()) {
-            portPrices_.push_back({it.type, it.cost, 0, 0});
-            pit = std::prev(portPrices_.end());
-        } else if (pit->lastCost != it.cost) {
-            pit->deltaDir = it.cost < pit->lastCost ? -1 : 1;
-            pit->lastCost = it.cost;
-            pit->changedMs = now;
-        }
-        const bool shifting = pit->deltaDir != 0 && pit->changedMs > 0 && now >= pit->changedMs && now - pit->changedMs < 2400;
+        const bool shifting = pit != portPrices_.end() && pit->deltaDir != 0 && pit->changedMs > 0 &&
+                              now >= pit->changedMs && now - pit->changedMs < 2400;
         const float shiftFade = shifting ? std::clamp(1.0f - float(now - pit->changedMs) / 2400.0f, 0.0f, 1.0f) : 0.0f;
         const Colour priceCol = !shifting ? UiSkin::kGold
                               : pit->deltaDir < 0 ? Colour{135, 250, 130, 255}
@@ -719,6 +708,25 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     drawTabs(w, side, mouseX, mouseY);
 
     // Grid layout (2 columns of 60:47 icons; headers / purchase rows span the tray).
+    if (lastPortSide_ != side) {
+        lastPortSide_ = side;
+        portPrices_.clear();
+    }
+    // Track Starport CHOAM market prices regardless of active tab or scroll visibility.
+    if (w.starportOpen(side)) {
+        for (const auto& o : w.starportUnits(side)) {
+            if (o.type < 0) continue;
+            auto pit = std::find_if(portPrices_.begin(), portPrices_.end(),
+                                    [&](const PortPriceTrack& p) { return p.type == o.type; });
+            if (pit == portPrices_.end()) {
+                portPrices_.push_back({o.type, o.price, 0, 0});
+            } else if (pit->lastCost != o.price) {
+                pit->deltaDir = o.price < pit->lastCost ? -1 : 1;
+                pit->lastCost = o.price;
+                pit->changedMs = now;
+            }
+        }
+    }
     laid_ = items(tab_, w, side);
     const float pad = skin_.px(4), gap = skin_.px(3);
     const SDL_FRect inner{tray_.x + pad, tray_.y + pad, tray_.w - 2 * pad, tray_.h - 2 * pad};
