@@ -578,13 +578,10 @@ std::string Sidebar::buildingName(const game::World& w, int type) const {
 }
 
 static void appendWeaponStats(std::vector<UiSkin::TipLine>& lines, const formats::TemplatesBin& templates,
-                              int primary, int secondary, bool showUnarmed) {
+                              int primary, int secondary) {
     const auto add = [&](std::string value) { lines.push_back({std::move(value), UiSkin::kSand}); };
     const auto valid = [&](int id) { return id >= 0 && id < templates.weaponCount && id < formats::kMaxWeapons; };
-    if (!valid(primary)) {
-        if (showUnarmed) add(tr("No standard weapon"));
-        return;
-    }
+    if (!valid(primary)) return;
     const bool two = valid(secondary) && secondary != primary;
     const auto weaponLine = [&](int id, const char* label) {
         const auto& weapon = templates.weapons[id];
@@ -603,16 +600,16 @@ void appendBuildingStats(std::vector<UiSkin::TipLine>& lines, const game::World&
     const auto& building = templates.buildings[type];
     if (building.specialBehavior == game::building_behaviour::kOutpost)
         lines.push_back({tr("Enables radar at 100% power or more"), UiSkin::kSand});
-    appendWeaponStats(lines, templates, building.primaryWeapon, building.secondaryWeapon, false);
+    appendWeaponStats(lines, templates, building.primaryWeapon, building.secondaryWeapon);
 }
 
 void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type, bool includeMaxHp) {
     const auto& templates = world.rules().templates->bin;
     const auto& unit = templates.units[type];
     const auto add = [&](std::string value) { lines.push_back({std::move(value), UiSkin::kSand}); };
+    appendWeaponStats(lines, templates, unit.primaryWeapon, unit.secondaryWeapon);
     if (includeMaxHp) add(trf("Max HP: %u", unit.hitPoints));
     add(trf("Sight: %d tiles", int(unit.sightRadius)));
-    appendWeaponStats(lines, templates, unit.primaryWeapon, unit.secondaryWeapon, true);
 }
 
 void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, float maxX, float maxY) {
