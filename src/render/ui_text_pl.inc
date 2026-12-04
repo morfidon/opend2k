@@ -1147,3 +1147,4 @@
 {"Click to select only this type", "Kliknij, aby zaznaczyć tylko ten typ"},
 {"Last alarm key", "Klawisz alarmu"},
 {"Double-click to centre on a unit", "Kliknij dwukrotnie, aby pokazać jednostkę"},
+{"Select army", "Zaznacz armię"},

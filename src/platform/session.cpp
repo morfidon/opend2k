@@ -1855,7 +1855,10 @@ static bool deployable(const game::World& world, int side, int unitIndex) {
     return world.unitTemplate(*u).specialBehavior == game::behaviour::kMcv || world.canDeploy(side, unitIndex);
 }
 
-KeyContext Session::keyContext() const { return {!originalControls(), view3d() != nullptr, SDL_Scancode(SDL_SCANCODE_J + settings_.alarmKey - 'J')}; }
+KeyContext Session::keyContext() const {
+    return {!originalControls(), view3d() != nullptr, SDL_Scancode(SDL_SCANCODE_J + settings_.alarmKey - 'J'),
+            SDL_Scancode(SDL_SCANCODE_F2 + settings_.armyKey - 2)};
+}
 
 // The hotkeys' camera helpers. The original places the view in whole pixels (BattleFieldPos); glideViewOn is a cut
 // without Smooth camera.
@@ -1968,6 +1971,23 @@ bool Session::doHotkey(KeyAction a) {
     case KeyAction::SetPrimary:
         if (!ended) world.orderSetPrimarySelected(side);
         return true;
+    case KeyAction::SelectArmy: {
+        bool found = false;
+        for (int i = me.firstUnit; i != -1; i = me.nextObject(i)) {
+            auto& u = me.units[i];
+            if (!u.alive || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded) ||
+                (u.state == game::UnitState::LeavingBuilding && u.posSteps == 0)) continue;
+            const auto& t = world.unitTemplate(u);
+            if (t.specialBehavior == game::behaviour::kHarvester || t.specialBehavior == game::behaviour::kMcv ||
+                t.specialBehavior == game::behaviour::kEngineer || t.specialBehavior == game::behaviour::kSandworm) continue;
+            if (t.primaryWeapon < 0 && t.secondaryWeapon < 0 && t.specialBehavior != game::behaviour::kSaboteur) continue;
+            if (!found) deselectAll();
+            found = true;
+            u.selected = true;
+        }
+        if (found) unitResponse(false);
+        return true;
+    }
     case KeyAction::LastAlarm:
         if (radarOn() && radarAlarm_.x >= 0) glideViewOn(float(radarAlarm_.x), float(radarAlarm_.y));
         return true;

@@ -367,6 +367,11 @@ void scrollDeviceChoice(Ui& ui, Settings& s, const SDL_FRect& r) {
 }
 
 // Announcer (not original; game/sound_system.hpp): the 1998 speech queue or the Modern one.
+void armyKeyChoice(Ui& ui, Settings& s, const SDL_FRect& r) {
+    int index = s.armyKey - 2;
+    if (ui.choice(r, tr("Select army"), index, {"F2", "F3", "F4"})) s.armyKey = index + 2;
+}
+
 void announcerChoice(Ui& ui, Settings& s, const SDL_FRect& r) {
     int v = s.modernAnnouncer ? 1 : 0;
     if (ui.choice(leftHalf(r), tr("Announcer"), v, trList({"Original", "Modern"}))) s.modernAnnouncer = v == 1;
@@ -454,7 +459,8 @@ int gameplayOptionRows(Ui& ui, Settings& s, const std::function<SDL_FRect(int)>&
     minimapNavChoice(ui, s, row(10));
     scrollDeviceChoice(ui, s, row(11));
     announcerChoice(ui, s, row(12));
-    ui.toggle(row(13), tr("Upgrade reminder"), s.upgradeReminder);  // not original: the UPGRADE button pulses
+    armyKeyChoice(ui, s, rightHalf(row(13)));
+    ui.toggle(leftHalf(row(13)), tr("Upgrade reminder"), s.upgradeReminder);  // not original: the UPGRADE button pulses
     return kGameplayOptionRows;
 }
 
@@ -502,7 +508,8 @@ int inGameOptionRows(Ui& ui, Settings& s, const std::function<SDL_FRect(int)>& r
     minimapNavChoice(ui, s, row(13));
     scrollDeviceChoice(ui, s, rowIn(14));
     announcerChoice(ui, s, rowIn(15));
-    ui.toggle(rowIn(16), tr("Upgrade reminder"), s.upgradeReminder);
+    armyKeyChoice(ui, s, rightHalf(rowIn(16)));
+    ui.toggle(leftHalf(rowIn(16)), tr("Upgrade reminder"), s.upgradeReminder);
     int n = 17;  // rows 0..16 (the lambda above shifts the later ones)
     // Enhanced / 3D (not original): panel transparency | terrain (2D: Original tiles / Upscaled /
     // Designed / Faithful; 3D: the original tiles on the heightfield or the designed materials,

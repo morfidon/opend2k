@@ -552,6 +552,7 @@ struct Settings {
     // upgrade can be started. On in the Enhanced / 3D presets, off in Original (the classic sidebar shows no pulse
     // unless it is turned on there). Presentation only. settings.ini "upgradeReminder".
     bool upgradeReminder = false;
+    int armyKey = 2;  // F2 through F4, free in both control schemes.
     char alarmKey = 'J';  // J, K or L; unoccupied in both battlefield control schemes.
     // Smooth driving (not original; docs/STATUS.md "Smooth driving", render/smooth_drive.hpp): ground
     // vehicles are drawn driving round the corners of their route (curves through the tile centres,

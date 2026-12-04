@@ -208,6 +208,7 @@ Settings Settings::load() {
             else if (k == "wildlife") { s.wildlife = v == "on" || v == "1"; sawWildlife = true; }
             else if (k == "wildlifeRev") sawWildlifeRev = true;
             else if (k == "smoothCamera") { s.smoothCamera = v != "0"; sawSmoothCamera = true; }
+            else if (k == "armyKey" && v.size() == 2 && v[0] == 'F' && v[1] >= '2' && v[1] <= '4') s.armyKey = v[1] - '0';
             else if (k == "alarmKey" && v.size() == 1 && v[0] >= 'J' && v[0] <= 'L') s.alarmKey = v[0];
             else if (k == "upgradeReminder") { s.upgradeReminder = v != "0"; sawUpgradeReminder = true; }
             else if (k == "smoothDriving") { s.smoothDriving = v != "0"; sawSmoothDriving = true; }
@@ -589,6 +590,7 @@ void Settings::write(std::ostream& out) const {
         << "wildlife=" << (wildlife ? "on" : "off") << "\n"
         << "wildlifeRev=2\n"
         << "smoothCamera=" << (smoothCamera ? 1 : 0) << "\n"
+        << "armyKey=F" << armyKey << "\n"
         << "alarmKey=" << alarmKey << "\n"
         << "upgradeReminder=" << (upgradeReminder ? 1 : 0) << "\n"
         << "smoothDriving=" << (smoothDriving ? 1 : 0) << "\n"

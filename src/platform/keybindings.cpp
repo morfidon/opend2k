@@ -19,6 +19,7 @@ constexpr KeyBinding kBindings[] = {
     {A::SetPrimary, SDL_SCANCODE_P, false, S::Original, V::Any, true, "Make the selected building primary"},
     {A::SetPrimary, SDL_SCANCODE_P, true, S::Modern, V::Any, false, "Make the selected building primary"},
     {A::PauseMenu, SDL_SCANCODE_P, false, S::Modern, V::Any, false, "In-game menu"},
+    {A::SelectArmy, SDL_SCANCODE_F2, false, S::Both, V::Any, false, "Select combat units"},
     {A::LastAlarm, SDL_SCANCODE_J, false, S::Both, V::Any, false, "Centre on last radar alarm"},
     {A::CentreBase, SDL_SCANCODE_H, false, S::Both, V::Any, true, "Centre on the base"},
     {A::NextUnit, SDL_SCANCODE_N, false, S::Both, V::Any, true, "Select the next unit"},
@@ -38,6 +39,7 @@ constexpr KeyBinding kBindings[] = {
 };
 
 SDL_Scancode boundKey(const KeyBinding& b, KeyContext c) {
+    if (b.action == A::SelectArmy) return c.armyKey;
     return b.action == A::LastAlarm ? c.alarmKey : b.scancode;
 }
 
