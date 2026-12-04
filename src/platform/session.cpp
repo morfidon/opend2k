@@ -4741,27 +4741,60 @@ void Session::drawOffscreenThreat(const render::Camera& cam) {
     else if (dy < -1e-4f) t = std::min(t, (minY - cy) / dy);
     if (!std::isfinite(t) || t <= 0.0f) return;
 
-    const float ax = std::clamp(cx + dx * t, minX, maxX);
-    const float ay = std::clamp(cy + dy * t, minY, maxY);
+    const Uint64 ageMs = nowMs - radarAlarm_.lastHit;
+    const float inT = std::clamp(float(ageMs) / 220.0f, 0.0f, 1.0f);
+    const float entryPush = inT < 1.0f ? (std::exp(-inT * 6.0f) * std::cos(inT * 10.5f) * (skin_ ? skin_->px(14.0f) : 14.0f)) : 0.0f;
+    const float ax = std::clamp(cx + dx * t + dx * entryPush, minX, maxX);
+    const float ay = std::clamp(cy + dy * t + dy * entryPush, minY, maxY);
     const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.012f);
-    const float fade = std::clamp(1.0f - float(nowMs - radarAlarm_.lastHit) / 4500.0f, 0.25f, 1.0f);
-    const float r = (skin_ ? skin_->px(12.0f) : 14.0f) * (1.0f + 0.12f * pulse);
-    threatArrowRect_ = {ax - r * 1.25f, ay - r * 1.25f, r * 2.5f, r * 2.5f};
+    const float fade = std::clamp(1.0f - float(ageMs) / 4500.0f, 0.25f, 1.0f);
+    const float baseR = skin_ ? skin_->px(12.0f) : 14.0f;
+    const SDL_FRect hitRc{ax - baseR * 1.4f, ay - baseR * 1.4f, baseR * 2.8f, baseR * 2.8f};
+    const bool hot = mouseX_ >= hitRc.x && mouseY_ >= hitRc.y && mouseX_ < hitRc.x + hitRc.w && mouseY_ < hitRc.y + hitRc.h;
+    const float r = baseR * (1.0f + 0.12f * pulse + (hot ? 0.14f : 0.0f));
+    threatArrowRect_ = hitRc;
 
     const bool worm = radarAlarm_.kind == render::RadarAlarm::Kind::Worm;
-    const SDL_FColor fill = worm ? SDL_FColor{1.0f, 0.68f, 0.2f, (0.68f + 0.27f * pulse) * fade}
-                                 : SDL_FColor{1.0f, 0.26f, 0.18f, (0.68f + 0.27f * pulse) * fade};
+    const bool special = radarAlarm_.kind == render::RadarAlarm::Kind::Special;
+    const Uint8 cr = 255, cg = worm ? 174 : special ? 228 : 68, cb = worm ? 52 : special ? 84 : 46;
+    const SDL_FColor fill{float(cr) / 255.0f, float(cg) / 255.0f, float(cb) / 255.0f, (0.72f + 0.25f * pulse) * fade};
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+
+    // Expanding radar ping waves radiating from the off-screen directional indicator.
+    for (int w = 0; w < 2; ++w) {
+        const float phase = float((nowMs + Uint64(w) * 420) % 840) / 840.0f;
+        const float ease = 1.0f - (1.0f - phase) * (1.0f - phase);
+        const float ringR = r * (0.95f + 1.45f * ease);
+        const Uint8 ringA = Uint8(std::clamp(int((1.0f - phase) * fade * (hot ? 235.0f : 185.0f)), 0, 235));
+        if (ringA == 0) continue;
+        SDL_FPoint ring[25];
+        for (int i = 0; i <= 24; ++i) {
+            const float a = float(i) * 6.2831853f / 24.0f;
+            ring[i] = {ax + ringR * std::cos(a), ay + ringR * std::sin(a)};
+        }
+        SDL_SetRenderDrawColor(r_, cr, cg, cb, ringA);
+        SDL_RenderLines(r_, ring, 25);
+    }
+
     const float px = -dy, py = dx;
     const SDL_FPoint tip{ax + dx * r, ay + dy * r};
     const SDL_FPoint left{ax - dx * r * 0.7f + px * r * 0.75f, ay - dy * r * 0.7f + py * r * 0.75f};
     const SDL_FPoint right{ax - dx * r * 0.7f - px * r * 0.75f, ay - dy * r * 0.7f - py * r * 0.75f};
     SDL_Vertex v[3] = {{tip, fill, {0, 0}}, {left, fill, {0, 0}}, {right, fill, {0, 0}}};
     constexpr int idx[3] = {0, 1, 2};
-    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(r_, nullptr, v, 3, idx, 3);
     const SDL_FPoint outline[4] = {tip, left, right, tip};
-    SDL_SetRenderDrawColor(r_, 255, 240, 200, Uint8(std::clamp(int(fade * 235.0f), 0, 235)));
+    SDL_SetRenderDrawColor(r_, 255, hot ? 255 : 240, hot ? 230 : 200, Uint8(std::clamp(int(fade * 245.0f), 0, 245)));
     SDL_RenderLines(r_, outline, 4);
+
+    if (skin_) {
+        const char* glyph = worm ? "W" : special ? "*" : "!";
+        const float gts = skin_->ts() * 0.85f;
+        const float gw = skin_->textW(glyph, gts, true), gh = skin_->textH(gts);
+        const float gx = ax - dx * r * 0.16f - gw * 0.5f;
+        const float gy = ay - dy * r * 0.16f - gh * 0.5f;
+        skin_->label(glyph, gx, gy, render::Colour{255, 250, 235, Uint8(std::clamp(int(fade * 255.0f), 0, 255))}, gts, true);
+    }
 }
 
 // Not original: each kill by one of the player's units or buildings (World::killEvents) pops a gold
