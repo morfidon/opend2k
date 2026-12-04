@@ -3217,6 +3217,7 @@ void Session::handleEvent(const SDL_Event& ev) {
             }
             if (sidebarLive(x, y)) {
                 const auto act = sidebar_->click(x, y, button, world, side);
+                if (sidebar_->takeInsufficientFundsFlash() && command_) command_->flashInsufficientFunds();
                 if (phone_) phoneSidebarAction(act.kind);
                 using A = render::SidebarAction;
                 switch (act.kind) {

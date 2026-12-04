@@ -48,6 +48,8 @@ public:
     // Upgrade reminder: 0..1 = the glow of the UPGRADE button this frame (shown only while an upgrade can start);
     // negative = off (Settings::upgradeReminder). Presentation only.
     void setUpgradePulse(float p) { upgradePulse_ = p; }
+    // Brief red flash + micro-shake on the credits readout when a click lacks funds.
+    void flashInsufficientFunds() { fundsRejectMs_ = SDL_GetTicks(); }
     void drawTopBar(const game::World& w, int side, float mouseX = -1, float mouseY = -1);
 
     CommandAction mouseDown(float x, float y, int button, int clicks, const game::World& w, int side);
@@ -97,6 +99,7 @@ private:
     int lastLowPower_ = -1;
     Uint64 powerEventMs_ = 0;
     bool powerEventLow_ = false;
+    Uint64 fundsRejectMs_ = 0;
     Uint64 lastTopBarMs_ = 0;
     int pendingDelta_ = 0;
     Uint64 pendingDeltaMs_ = 0;

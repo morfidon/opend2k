@@ -263,8 +263,19 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
         }
     }
 
-    const SDL_FRect c = creditsRect();
+    SDL_FRect c = creditsRect();
+    float rejectFlash = 0.0f;
+    if (fundsRejectMs_ > 0 && now >= fundsRejectMs_ && now - fundsRejectMs_ < 320) {
+        const float u = float(now - fundsRejectMs_) / 320.0f;
+        rejectFlash = 1.0f - u;
+        c.x += std::sin(u * 25.13274f) * rejectFlash * skin_.px(2.5f);
+    }
     skin_.well(c);
+    if (rejectFlash > 0.0f) {
+        skin_.fill(c, Colour{255, 55, 40, Uint8(std::clamp(int(rejectFlash * 85.0f), 0, 85))});
+        skin_.outline(c, Colour{255, 92, 68, Uint8(std::clamp(int(rejectFlash * 240.0f), 0, 240))},
+                      std::max(1.0f, skin_.px(1.3f)));
+    }
     const bool silosHigh = eco.storage > 0 && std::int64_t(eco.spice) * 100 >= std::int64_t(eco.storage) * 85;
     const float siloPulse = silosHigh ? (0.5f + 0.5f * std::sin(float(now) * 0.01f)) : 0.0f;
     if (silosHigh) {

@@ -66,6 +66,12 @@ public:
     void setStrings(const formats::StringTable* t) { strings_ = t; }
     // Hover tooltip for the mouse at (x, y) (call after draw(); nothing outside the panel).
     void drawTooltip(float x, float y, const game::World& w, int side, float maxX, float maxY);
+    // True once when a click was rejected due to zero/insufficient credits (lets CommandPanel flash credits).
+    bool takeInsufficientFundsFlash() {
+        const bool v = insufficientFundsFlash_;
+        insufficientFundsFlash_ = false;
+        return v;
+    }
     std::string unitName(const game::World& w, int type) const;
     std::string buildingName(const game::World& w, int type) const;
     // Not original: Extended production queue mode (Settings::productionQueue) - busy factories'
@@ -104,6 +110,8 @@ private:
     float readyFlashFor(int key, bool ready, Uint64 now);
     float clickPopFor(int key, Uint64 now) const;
     void triggerClickPop(int key);
+    float shakeOffsetFor(int key, Uint64 now) const;
+    void triggerShake(int key, bool insufficientFunds = false);
 
     struct ReadyTrack {
         int key = -1;
@@ -121,6 +129,8 @@ private:
     float scroll_[4] = {0, 0, 0, 0};
     float scrollTarget_[4] = {0, 0, 0, 0};
     float tabIndicatorX_ = -1.0f;
+    float tabIndicatorVel_ = 0.0f;
+    Uint64 tabSwitchMs_ = 0;
     float shownPower_ = -1.0f;
     int lastPowerSide_ = -1;
     int lastActualLowPower_ = -1;  // -1 unset, 0 >=100%, 1 <100%
@@ -129,6 +139,9 @@ private:
     Uint64 lastDrawMs_ = 0;
     int clickPopKey_ = -1;
     Uint64 clickPopMs_ = 0;
+    int shakeKey_ = -1;
+    Uint64 shakeMs_ = 0;
+    bool insufficientFundsFlash_ = false;
     std::vector<ReadyTrack> readyTracks_;
     float contentH_ = 0, rowPitch_ = 0;
     int pressedArrow_ = -1;
