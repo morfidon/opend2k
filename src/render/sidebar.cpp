@@ -276,13 +276,31 @@ void Sidebar::drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const ga
     // or unit in production as the original clock wedge (bright from 12 o'clock up to progress).
     if (q.active && !q.ready && !greyed) skin_.clock(bright, grey, in, q.fraction);
     else skin_.sprite(greyed ? grey : bright, in);
-    // A thin progress line along the bottom while it builds.
+    // A thin progress line along the bottom while it builds: bright leading spark when active,
+    // muted pulsing amber when on hold.
     if (q.active && !q.ready && !greyed) {
         const float h = std::max(2.0f, skin_.px(1.5f));
         const SDL_FRect pb{in.x, in.y + in.h - h, in.w, h};
         skin_.fill(pb, Colour{0, 0, 0, 170});
-        const Colour a = skin_.accent();
-        skin_.fill({pb.x, pb.y, std::round(pb.w * q.fraction), pb.h}, Colour{a.r, a.g, a.b, 255});
+        const float fillW = std::round(pb.w * std::clamp(q.fraction, 0.0f, 1.0f));
+        const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.012f);
+        if (q.onHold) {
+            skin_.fill({pb.x, pb.y, fillW, pb.h},
+                       Colour{185, 138, 52, Uint8(std::clamp(int(140.0f + 65.0f * pulse), 0, 210))});
+        } else {
+            const Colour a = skin_.accent();
+            skin_.fill({pb.x, pb.y, fillW, pb.h}, Colour{a.r, a.g, a.b, 255});
+            if (fillW > 1.0f && fillW < pb.w) {
+                const float sparkW = std::min(fillW, std::max(2.0f, skin_.px(3.0f)));
+                const float sx = pb.x + fillW - sparkW;
+                skin_.fill({sx, pb.y, sparkW, pb.h},
+                           Colour{255, 248, 210, Uint8(std::clamp(int(180.0f + 75.0f * pulse), 0, 255))});
+                if (pb.y > in.y) {
+                    skin_.fill({sx + sparkW * 0.35f, pb.y - 1.0f, std::max(1.0f, sparkW * 0.65f), 1.0f},
+                               Colour{255, 232, 160, Uint8(std::clamp(int(110.0f + 90.0f * pulse), 0, 200))});
+                }
+            }
+        }
     }
     skin_.bezelOver(rc, st);
 }
