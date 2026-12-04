@@ -5260,6 +5260,33 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             skin_->label(mark, badge.x + (bw - tw) * 0.5f, badge.y, render::Colour{255, 210, 120, 255}, ts, true);
         }
 
+        // Critical Construction Yard alert (< 35% HP): pulsing crimson-amber corner brackets around the yard.
+        if (bt.specialBehavior == game::building_behaviour::kConstructionYard && bt.hitPoints > 0 && b.health > 0 &&
+            std::int64_t(b.health) * 100 < std::int64_t(bt.hitPoints) * 35) {
+            const float critP = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.014f);
+            const float bw = std::max(32.0f, float(bt.artWidth));
+            const float bh = std::max(32.0f, float(bt.artHeight));
+            float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+            if (projectWorld(b.tileX * 32.0f, b.tileY * 32.0f, x0, y0) &&
+                projectWorld(b.tileX * 32.0f + bw, b.tileY * 32.0f + bh, x1, y1)) {
+                const float minX = std::min(x0, x1) - skin_->px(3.0f * critP);
+                const float maxX = std::max(x0, x1) + skin_->px(3.0f * critP);
+                const float minY = std::min(y0, y1) - skin_->px(3.0f * critP);
+                const float maxY = std::max(y0, y1) + skin_->px(3.0f * critP);
+                const float arm = std::clamp((maxX - minX) * 0.24f, skin_->px(6.0f), skin_->px(18.0f));
+                const float thick = std::max(2.0f, skin_->px(2.0f));
+                const render::Colour col{255, Uint8(64 + 76 * critP), 48, Uint8(std::clamp(int(145.0f + 110.0f * critP), 0, 255))};
+                const float xs[2] = {minX, maxX}, ys[2] = {minY, maxY};
+                for (float ex : xs)
+                    for (float ey : ys) {
+                        const float dx = ex == minX ? arm : -arm;
+                        const float dy = ey == minY ? arm : -arm;
+                        skin_->fill({std::min(ex, ex + dx), ey - thick * 0.5f, std::abs(dx), thick}, col);
+                        skin_->fill({ex - thick * 0.5f, std::min(ey, ey + dy), thick, std::abs(dy)}, col);
+                    }
+            }
+        }
+
         // Starport approach beacons: 4 sequentially pulsing amber landing lights while a frigate is inbound.
         if (bt.specialBehavior == game::building_behaviour::kStarport && world.starportBusy(playerSide_)) {
             const Uint64 spNow = SDL_GetTicks();
