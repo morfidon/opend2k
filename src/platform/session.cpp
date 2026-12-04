@@ -44,6 +44,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <array>
+#include "game/placement_exits.hpp"
+
 #include <cmath>
 #include <cstdlib>
 #include "render/lighting.hpp"
@@ -4076,7 +4078,7 @@ void Session::drawPlacement(const game::World& world) {
     const GameData& g = *data_;
     const auto [px, py] = placementTile(mouseX_, mouseY_);
     std::array<bool, 16> ok{};
-    world.canPlaceBuilding(playerSide_, placingType_, px, py, &ok);
+    const bool valid = world.canPlaceBuilding(playerSide_, placingType_, px, py, &ok);
     // Concrete slabs lay their tilesOccupiedSolid cells (2x2 / 3x3); the generic
     // footprint mask is a single tile for them (0x428ca0 passes template +0x594 for both).
     const auto& pt = g.templates.bin.buildings[placingType_];
@@ -4103,6 +4105,44 @@ void Session::drawPlacement(const game::World& world) {
         SDL_RenderFillRect(r_, &rc);
         SDL_SetRenderDrawColor(r_, 255, 255, 255, 120);
         SDL_RenderRect(r_, &rc);
+    }
+    if (!valid || overUi(mouseX_, mouseY_) || mouseX_ < 0 || mouseY_ >= viewH_) return;
+    bool warning = false;
+    for (const auto& exit : game::placementExits(world, playerSide_, placingType_, px, std::max(1, py))) {
+        warning |= exit.newlyBlocked;
+        const float cx = exit.x * 32.f + 16.f, cy = exit.y * 32.f + 16.f;
+        const float len = std::hypot(float(exit.dx), float(exit.dy));
+        const float dx = exit.dx / len, dy = exit.dy / len;
+        const auto project = [&](float forward, float lateral, SDL_FPoint& p) {
+            const float x = cx + forward * dx - lateral * dy, y = cy + forward * dy + lateral * dx;
+            if (view3d()) return view3d()->worldToScreen(x, y, 2.f, p.x, p.y);
+            p = {(x - camX) * cam_.zoom, (y - camY) * cam_.zoom};
+            return true;
+        };
+        // A filled arrow stays legible against refinery ramps and light concrete.
+        SDL_FPoint shape[8];
+        constexpr SDL_FPoint offsets[] = {{-10,-3}, {3,-3}, {3,-8}, {14,0}, {3,8}, {3,3}, {-10,3}};
+        bool visible = true;
+        SDL_Vertex vertices[7];
+        const SDL_FColor colour = exit.newlyBlocked ? SDL_FColor{1.f,.30f,.19f,1.f} : SDL_FColor{.43f,.98f,.54f,1.f};
+        for (int i = 0; i < 7; ++i) {
+            if (!project(offsets[i].x, offsets[i].y, shape[i])) { visible = false; break; }
+            vertices[i] = {shape[i], colour, {0, 0}};
+        }
+        if (!visible) continue;
+        constexpr int triangles[] = {0,1,5, 0,5,6, 2,3,4};
+        SDL_RenderGeometry(r_, nullptr, vertices, 7, triangles, 9);
+        shape[7] = shape[0];
+        SDL_SetRenderDrawColor(r_, 32, 24, 16, 255);
+        SDL_RenderLines(r_, shape, 8);
+    }
+    if (warning) {
+        const std::string message = render::tr("This will block the exit");
+        const float pad = skin_->px(4), width = skin_->textW(message) + 2 * pad, height = skin_->lineH() + 2 * pad;
+        const float x = std::clamp(mouseX_ + pad, 0.f, std::max(0.f, float(viewW_) - width));
+        const float y = std::max(0.f, mouseY_ - height - pad);
+        skin_->fill({x, y, width, height}, render::Colour{35, 18, 12, 240});
+        skin_->label(message, x + pad, y + pad, render::UiSkin::kBad);
     }
 }
 

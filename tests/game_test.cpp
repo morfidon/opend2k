@@ -1,3 +1,4 @@
+#include "game/placement_exits.hpp"
 // Game-logic unit tests. Synthetic maps/templates; no game data needed. If the original
 // data is present (D2K_GAME_DATA_DIR), a mission is also loaded and a unit is moved.
 
@@ -6949,6 +6950,36 @@ void testModernLeaveBuildingCell() {
     CHECK(!onBuilding && vehicleCellCount(*w) == 1);
 }
 
+void testPlacementExitPreview() {
+    EcoFixture fixture;
+    auto world = fixture.world(32, 32);
+    world->setModernMovement(true);
+    CHECK(world->addBuilding(0, kRefin, 10, 10, true, true) >= 0);
+    const int x = 12, y = 11;
+    auto preview = [&](int type, int px, int py) {
+        return placementExits(*world, 0, type, px, py);
+    };
+    // Leave only the southeast diagonal out of the refinery dock.
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            if ((dx || dy) && !(dx == 1 && dy == 1)) world->cell(x + dx, y + dy).flags |= cell_flags::kBuilding;
+    world->cell(x + 1, y + 1).flags |= cell_flags::kInfantryMask;
+    const auto open = preview(kSlab, x + 1, y + 1);
+    CHECK(open.size() == 1 && !open[0].newlyBlocked && open[0].dx == 1 && open[0].dy == 1);
+    const auto blocked = preview(kWind, x + 1, y + 1);
+    CHECK(blocked.size() == 1 && blocked[0].newlyBlocked);
+    world->cell(x + 1, y + 1).flags |= cell_flags::kBuilding;
+    CHECK(preview(kWind, x + 1, y + 1).empty());  // Existing enclosure.
+    CHECK(preview(kWind, 25, 25).empty());
+
+    auto factory = fixture.world(32, 32);
+    CHECK(factory->addBuilding(0, kHeavy, 10, 10, true, true) >= 0);
+    const auto apron = placementExits(*factory, 0, kWind, 11, 13);
+    CHECK(apron.size() == 1 && apron[0].newlyBlocked);
+    const auto beside = placementExits(*factory, 0, kWind, 13, 13);
+    CHECK(beside.size() == 1 && !beside[0].newlyBlocked);
+}
+
 // A dock is driveable, but adjacent structures can leave only a diagonal exit.
 void testModernSingleVehicleLeavesDock() {
     EcoFixture f;
@@ -12290,6 +12321,7 @@ int main() {
         testModernHarvesterCycle();
         testHarvesterAirlift();
         testModernLeaveBuildingCell();
+        testPlacementExitPreview();
         testModernSingleVehicleLeavesDock();
         testModernDockPocket();
         testModernRoundStandingUnits();
@@ -12316,6 +12348,7 @@ int main() {
     testModernHarvesterCycle();
     testHarvesterAirlift();
     testModernLeaveBuildingCell();
+    testPlacementExitPreview();
     testModernSingleVehicleLeavesDock();
     testModernDockPocket();
     testModernRoundStandingUnits();

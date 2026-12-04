@@ -119,6 +119,7 @@ add_library(d2k_core STATIC
     src/game/projectiles.cpp
     src/game/buildings.cpp
     src/game/economy.cpp
+    src/game/placement_exits.cpp
     src/game/production.cpp
     src/game/cheats.cpp
     src/game/rally.cpp

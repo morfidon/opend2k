@@ -78,3 +78,4 @@
 {"Cargo full", "Soute pleine", "Frachtraum voll", "Bodega llena", "Трюм полон"},
 {"Reserved: 5 / 5", "Réservé : 5 / 5", "Reserviert: 5 / 5", "Reservado: 5 / 5", "Зарезервировано: 5 / 5"},
 {"Short by $%d", "Il manque $%d", "Es fehlen $%d", "Faltan $%d", "Не хватает $%d"},
+{"This will block the exit", "La sortie sera bloquée", "Die Ausfahrt wird blockiert", "Se bloqueará la salida", "Выезд будет заблокирован"},

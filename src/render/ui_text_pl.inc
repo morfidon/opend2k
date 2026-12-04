@@ -1143,3 +1143,4 @@
 {"found", "znaleziono"},
 {"missing", "brak"},
 {"preview: standard scene", "podgląd: scena standardowa"},
+{"This will block the exit", "Zablokujesz wyjazd"},
