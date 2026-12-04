@@ -614,7 +614,7 @@ void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& wor
 
 void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, float maxX, float maxY) {
     if (!contains(x, y)) return;
-    const Colour gold = UiSkin::kGold, hint{170, 155, 125, 255}, good = UiSkin::kGood;
+    const Colour gold = UiSkin::kGold, hint = UiSkin::kDim, good = UiSkin::kGood;
     std::vector<UiSkin::TipLine> lines;
     const auto& templates = *w.rules().templates;
     auto showUnlocks = [&](const game::UpgradeUnlocks& unlocks) {
@@ -622,9 +622,9 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         lines.push_back({tr("Unlocks"), good});
         const int house = w.sides()[side].house;
         for (int t : unlocks.units)
-            lines.push_back({unitName(w, t), good, sprites_.get(templates.firstUnitIconFrame + t, house)});
+            lines.push_back({unitName(w, t), UiSkin::kSand, sprites_.get(templates.firstUnitIconFrame + t, house)});
         for (int t : unlocks.buildings)
-            lines.push_back({buildingName(w, t), good, sprites_.get(templates.firstBuildingIconFrame + t, house)});
+            lines.push_back({buildingName(w, t), UiSkin::kSand, sprites_.get(templates.firstBuildingIconFrame + t, house)});
     };
     for (int i = 0; i < 4 && lines.empty(); ++i) {
         if (!inRect(tabRc_[i], x, y)) continue;
@@ -668,10 +668,10 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 showUnlocks(unlocks);
             }
             if (uq.active && uq.type == it.type) {
-                lines.push_back({uq.onHold ? tr("On hold") : trf("Upgrading %d%%", int(uq.fraction * 100)), good});
+                lines.push_back({uq.onHold ? tr("On hold") : trf("Upgrading %d%%", int(uq.fraction * 100)), uq.onHold ? UiSkin::kWarn : UiSkin::kSand});
                 lines.push_back({uq.onHold ? tr("Left: resume   Right: cancel") : tr("Right: hold"), hint});
             } else if (uq.active) {
-                lines.push_back({tr("Another upgrade is running"), hint});
+                lines.push_back({tr("Another upgrade is running"), UiSkin::kWarn});
             }
             break;
         }
@@ -690,18 +690,14 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             maxX = std::min(maxX, power_.x - skin_.px(2));  // keep the preview meter visible beside the tooltip
             const game::QueueState q = w.buildingQueue(side);
             lines.push_back({buildingName(w, it.type), gold});
-            lines.push_back({"$" + std::to_string(it.cost), gold});
             const auto& building = templates.bin.buildings[it.type];
             const int power = building.powerConsumption;
-            if (power) {
-                const auto eco = w.economy(side);
-                const auto after = eco.powerPercentAfter(power);
-                if (after < 100 && eco.powerPercent >= 100) {
-                    const char* warning = w.radarActive(side) ? "Radar offline" : "Low power";
-                    lines.push_back({std::to_string(eco.powerPercent) + "% -> " + std::to_string(after) + "%  " + tr(warning), UiSkin::kWarn});
-                } else {
-                    lines.push_back({std::string(tr(power < 0 ? "Output" : "Demand")) + "  " + std::to_string(std::abs(power)), hint});
-                }
+            const auto eco = w.economy(side);
+            const auto after = eco.powerPercentAfter(power);
+            const bool lowPowerWarning = after < 100 && eco.powerPercent >= 100;
+            if (lowPowerWarning) {
+                const char* warning = w.radarActive(side) ? "Radar offline" : "Low power";
+                lines.push_back({std::to_string(eco.powerPercent) + "% -> " + std::to_string(after) + "%  " + tr(warning), UiSkin::kWarn});
             }
             appendBuildingStats(lines, w, it.type);
             const auto unlocks = w.buildingUnlocks(side, it.type);
@@ -723,12 +719,14 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 }
             }
             if (!production.icons.empty()) lines.push_back(std::move(production));
+            if (power && !lowPowerWarning)
+                lines.push_back({std::string(tr(power < 0 ? "Output" : "Demand")) + "  " + std::to_string(std::abs(power)), hint});
             if (q.active && q.type == it.type) {
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});
-                else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), hint});
+                else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), UiSkin::kWarn});
                 else lines.push_back({trf("Building %d%%   Right: hold", int(q.fraction * 100)), hint});
             } else if (q.active) {
-                lines.push_back({tr("Construction yard is busy"), hint});
+                lines.push_back({tr("Construction yard is busy"), UiSkin::kWarn});
             }
             break;
         }
@@ -740,9 +738,9 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 const bool ready = w.unitQueueFor(side, it.type).ready;
                 lines.push_back({ready ? tr("Ready - left click to launch") : tr("Charging (palace / airstrike)"), ready ? good : hint});
             } else {
-                lines.push_back({"$" + std::to_string(it.cost), gold});
+                lines.push_back({"$" + std::to_string(it.cost), UiSkin::kSand});
                 const auto q = w.unitQueueFor(side, it.type);
-                if (q.active) lines.push_back({q.onHold ? tr("On hold") : trf("Production: %d%%", int(q.fraction * 100)), good});
+                if (q.active) lines.push_back({q.onHold ? tr("On hold") : trf("Production: %d%%", int(q.fraction * 100)), q.onHold ? UiSkin::kWarn : UiSkin::kSand});
                 if (extendedQueue) {
                     const auto queue = w.autoQueueFor(side, it.type);
                     if (queue.infinite || queue.count) lines.push_back({queue.infinite ? tr("Continuous production") : trf("Queued: %d", int(queue.count)), good});
