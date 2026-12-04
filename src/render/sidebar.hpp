@@ -94,7 +94,12 @@ private:
         Section section = Section::None;  // headers
         SDL_FRect rc{};
     };
-    void jump(Section s) { tab_ = Tab::Special; section_ = s; jumpPending_ = true; }
+    void jump(Section s) {
+        if (tab_ != Tab::Special || section_ != s) tabSwitchMs_ = SDL_GetTicks();
+        tab_ = Tab::Special;
+        section_ = s;
+        jumpPending_ = true;
+    }
     std::vector<Item> items(Tab t, const game::World& w, int side) const;
     std::vector<game::BuildOption> upgradeList(const game::World& w, int side) const;
     void drawTabs(const game::World& w, int side, float mouseX, float mouseY);

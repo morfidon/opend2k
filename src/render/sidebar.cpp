@@ -107,6 +107,7 @@ void Sidebar::reset() {
     lastUnlockSide_ = -1;
     seenUnlockKeys_.clear();
     freshUnlocks_.clear();
+    tabSwitchMs_ = 0;
 }
 
 void Sidebar::updateUnlocks(const game::World& w, int side, Uint64 now) {
@@ -946,6 +947,8 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
             skin_.bezelOver(rc, UiSkin::Bezel::Empty);
         }
     }
+    const bool tabEntering = tabSwitchMs_ > 0 && now >= tabSwitchMs_ && now - tabSwitchMs_ < 200;
+    const float tabAgeMs = tabEntering ? float(now - tabSwitchMs_) : 999.0f;
     for (auto& it : laid_) {
         it.rc.y += inner.y - s;
         if (it.rc.y + it.rc.h < inner.y || it.rc.y > inner.y + inner.h) continue;
@@ -953,7 +956,14 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
                            inRect(inner, mouseX, mouseY);
         if (hover && it.kind == Item::Building)
             powerPercent = w.economy(side).powerPercentAfter(w.rules().templates->bin.buildings[it.type].powerConsumption);
-        drawItem(it, w, side, hover || (it.kind == Item::Cancel && inRect({it.rc.x + it.rc.w - skin_.px(46), it.rc.y, skin_.px(46), it.rc.h}, mouseX, mouseY)));
+        Item drawIt = it;
+        if (tabEntering) {
+            const int visRow = std::clamp(int(std::max(0.0f, (it.rc.y - inner.y) / std::max(1.0f, rowPitch_))), 0, 4);
+            const float u = std::clamp((tabAgeMs - float(visRow) * 14.0f) / 130.0f, 0.0f, 1.0f);
+            const float inv = 1.0f - u;
+            drawIt.rc.y += (inv * inv * inv) * skin_.px(5.0f);
+        }
+        drawItem(drawIt, w, side, hover || (it.kind == Item::Cancel && inRect({it.rc.x + it.rc.w - skin_.px(46), it.rc.y, skin_.px(46), it.rc.h}, mouseX, mouseY)));
     }
     if (laid_.empty()) {
         const char* msg = tr("NOTHING TO BUILD");
