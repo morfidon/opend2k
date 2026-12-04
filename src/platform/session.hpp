@@ -345,6 +345,7 @@ private:
     void classicMapClick(float mx, float my);  // repair / sell / weapon-target cursor modes
     void drawWeaponRanges(const game::World& world, const render::Camera& cam);
     void drawSuperweaponReticle(const render::Camera& cam);
+    void drawOffscreenThreat(const render::Camera& cam);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)
@@ -699,6 +700,7 @@ private:
     void toGame(float& x, float& y) const;      // window output pixels -> game pixels
     void toGameEvent(SDL_Event& e) const;       // the same for a mouse event's coordinates
     SDL_FRect minimapArea_{};
+    SDL_FRect threatArrowRect_{};
     render::RadarAlarm radarAlarm_;
     // Mouse interaction state: left = select (click or box), right = order (click) or pan (drag).
     bool dragging_ = false, rightMoved_ = false, leftDown_ = false, minimapDrag_ = false;

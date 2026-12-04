@@ -2451,6 +2451,9 @@ void Session::layout() {
 
 bool Session::overUi(float x, float y) const {
     if (classicUi()) return false;
+    if (threatArrowRect_.w > 0 && x >= threatArrowRect_.x && y >= threatArrowRect_.y &&
+        x < threatArrowRect_.x + threatArrowRect_.w && y < threatArrowRect_.y + threatArrowRect_.h)
+        return true;
     if (phone_) {
         const SDL_FPoint p{x, y};
         return hud_->contains(x, y) || hud_->inDrawer(x, y) || SDL_PointInRectFloat(&p, &minimapArea_);
@@ -2811,6 +2814,11 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
+            if (button == SDL_BUTTON_LEFT && threatArrowRect_.w > 0 && x >= threatArrowRect_.x && y >= threatArrowRect_.y &&
+                x < threatArrowRect_.x + threatArrowRect_.w && y < threatArrowRect_.y + threatArrowRect_.h) {
+                if (radarOn() && radarAlarm_.x >= 0) glideViewOn(float(radarAlarm_.x), float(radarAlarm_.y));
+                break;
+            }
             const int group = controlGroupAt(x, y);
             const bool focusGroup = button == SDL_BUTTON_LEFT && e.button.clicks == 2 && group == lastGroupCard_;
             lastGroupCard_ = button == SDL_BUTTON_LEFT ? group : 0;
@@ -4317,6 +4325,72 @@ void Session::drawSuperweaponReticle(const render::Camera& cam) {
     }
 }
 
+void Session::drawOffscreenThreat(const render::Camera& cam) {
+    threatArrowRect_ = {};
+    if (classicUi() || paused_ || !radarOn() || radarAlarm_.x < 0 || viewW_ <= 64 || viewH_ <= 64) return;
+    const Uint64 nowMs = SDL_GetTicks();
+    if (nowMs < radarAlarm_.lastHit || nowMs - radarAlarm_.lastHit >= 4500) return;
+
+    float sx = 0.0f, sy = 0.0f;
+    bool projected = false;
+    if (view3d()) {
+        projected = view3d()->worldToScreen(float(radarAlarm_.x), float(radarAlarm_.y), 0.0f, sx, sy) &&
+                    std::isfinite(sx) && std::isfinite(sy);
+    } else {
+        sx = (float(radarAlarm_.x) - cam.x) * cam.zoom;
+        sy = (float(radarAlarm_.y) - cam.y) * cam.zoom;
+        projected = true;
+    }
+    if (projected && sx >= 0.0f && sx <= float(viewW_) && sy >= 0.0f && sy <= float(viewH_)) return;
+
+    const float cx = float(viewW_) * 0.5f, cy = float(viewH_) * 0.5f;
+    float dx = 0.0f, dy = 0.0f;
+    if (projected) {
+        dx = sx - cx;
+        dy = sy - cy;
+    } else {
+        dx = float(radarAlarm_.x) - (cam.x + float(viewW_) / (2.0f * cam.zoom));
+        dy = float(radarAlarm_.y) - (cam.y + float(viewH_) / (2.0f * cam.zoom));
+    }
+    const float len = std::hypot(dx, dy);
+    if (len < 1.0f) return;
+    dx /= len;
+    dy /= len;
+
+    const float pad = skin_ ? skin_->px(22.0f) : 24.0f;
+    const float topPad = phone_ && hud_ ? hud_->barBottom() + pad : (command_ ? command_->topBarH() + pad : pad);
+    const float minX = pad, maxX = std::max(minX + 1.0f, float(viewW_) - pad);
+    const float minY = std::min(topPad, float(viewH_) * 0.4f), maxY = std::max(minY + 1.0f, float(viewH_) - pad);
+    float t = 1e9f;
+    if (dx > 1e-4f) t = std::min(t, (maxX - cx) / dx);
+    else if (dx < -1e-4f) t = std::min(t, (minX - cx) / dx);
+    if (dy > 1e-4f) t = std::min(t, (maxY - cy) / dy);
+    else if (dy < -1e-4f) t = std::min(t, (minY - cy) / dy);
+    if (!std::isfinite(t) || t <= 0.0f) return;
+
+    const float ax = std::clamp(cx + dx * t, minX, maxX);
+    const float ay = std::clamp(cy + dy * t, minY, maxY);
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.012f);
+    const float fade = std::clamp(1.0f - float(nowMs - radarAlarm_.lastHit) / 4500.0f, 0.25f, 1.0f);
+    const float r = (skin_ ? skin_->px(12.0f) : 14.0f) * (1.0f + 0.12f * pulse);
+    threatArrowRect_ = {ax - r * 1.25f, ay - r * 1.25f, r * 2.5f, r * 2.5f};
+
+    const bool worm = radarAlarm_.kind == render::RadarAlarm::Kind::Worm;
+    const SDL_FColor fill = worm ? SDL_FColor{1.0f, 0.68f, 0.2f, (0.68f + 0.27f * pulse) * fade}
+                                 : SDL_FColor{1.0f, 0.26f, 0.18f, (0.68f + 0.27f * pulse) * fade};
+    const float px = -dy, py = dx;
+    const SDL_FPoint tip{ax + dx * r, ay + dy * r};
+    const SDL_FPoint left{ax - dx * r * 0.7f + px * r * 0.75f, ay - dy * r * 0.7f + py * r * 0.75f};
+    const SDL_FPoint right{ax - dx * r * 0.7f - px * r * 0.75f, ay - dy * r * 0.7f - py * r * 0.75f};
+    SDL_Vertex v[3] = {{tip, fill, {0, 0}}, {left, fill, {0, 0}}, {right, fill, {0, 0}}};
+    constexpr int idx[3] = {0, 1, 2};
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, nullptr, v, 3, idx, 3);
+    const SDL_FPoint outline[4] = {tip, left, right, tip};
+    SDL_SetRenderDrawColor(r_, 255, 240, 200, Uint8(std::clamp(int(fade * 235.0f), 0, 235)));
+    SDL_RenderLines(r_, outline, 4);
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -4990,6 +5064,7 @@ void Session::renderFrame(Ui& ui) {
     if (!paused_) orderFeedback_.update(frameDt);
     drawWeaponRanges(world, cam);
     drawSuperweaponReticle(cam);
+    drawOffscreenThreat(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain
         drawRallyPoint(
