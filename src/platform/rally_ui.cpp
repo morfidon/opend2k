@@ -105,11 +105,27 @@ void drawMoveRoutes(SDL_Renderer* r, const game::World& w, int side,
     const auto moving = [](const game::Unit& u) {
         return u.state == game::UnitState::Moving || u.state == game::UnitState::MovingToHarvest;
     };
+    const Uint64 nowMs = SDL_GetTicks();
+    const float flow = std::fmod(float(nowMs) * 0.045f, 36.0f);
     const auto segment = [&](const SDL_FPoint& a, const SDL_FPoint& b) {
         SDL_SetRenderDrawColor(r, 18, 38, 22, 255);
         SDL_RenderLine(r, a.x, a.y + 1, b.x, b.y + 1);
         SDL_SetRenderDrawColor(r, 134, 235, 157, 255);
         SDL_RenderLine(r, a.x, a.y, b.x, b.y);
+        // Gently marching directional chevrons along the leg.
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float dist = std::hypot(dx, dy);
+        if (dist >= 22.0f && dist < 4096.0f) {
+            const float ux = dx / dist, uy = dy / dist;
+            const float px = -uy, py = ux;
+            SDL_SetRenderDrawColor(r, 220, 255, 185, 220);
+            for (float d = flow; d < dist - 8.0f; d += 36.0f) {
+                if (d < 8.0f) continue;
+                const float cx = a.x + ux * d, cy = a.y + uy * d;
+                SDL_RenderLine(r, cx, cy, cx - ux * 5.0f + px * 3.5f, cy - uy * 5.0f + py * 3.5f);
+                SDL_RenderLine(r, cx, cy, cx - ux * 5.0f - px * 3.5f, cy - uy * 5.0f - py * 3.5f);
+            }
+        }
     };
     const auto fromUnit = [&](const game::Unit& u, Tile dest) {
         SDL_FPoint a, b;

@@ -10,7 +10,8 @@ namespace d2k::render {
 
 namespace {
 constexpr double kDrawnFrame = 1.0 / 60.0;  // the original's drawn frame (cnc-ddraw maxfps 60)
-constexpr float kMoveLife = 0.6f, kAttackLife = 0.75f, kOutsideLife = 0.8f, kHoverLife = 0.45f, kLineLife = 0.85f;
+constexpr float kMoveLife = 0.6f, kAttackLife = 0.75f, kOutsideLife = 0.8f, kHoverLife = 0.45f, kLineLife = 0.85f,
+                kScatterLife = 0.55f;
 }  // namespace
 
 // AddCursorPuffAnimationToQueue 0x456d50: the first finished entry (frame >= frame count) takes
@@ -47,6 +48,14 @@ void OrderFeedback::addMove(float wx, float wy, bool attackGround) {
 void OrderFeedback::addAttackMove(float wx, float wy) {
     Marker m;
     m.kind = Marker::AttackMove;
+    m.x = wx;
+    m.y = wy;
+    markers_.push_back(m);
+}
+
+void OrderFeedback::addScatter(float wx, float wy) {
+    Marker m;
+    m.kind = Marker::Scatter;
     m.x = wx;
     m.y = wy;
     markers_.push_back(m);
@@ -131,6 +140,7 @@ void OrderFeedback::update(double dt) {
     hoverLeft_ = std::max(0.0f, hoverLeft_ - float(dt));
     std::erase_if(markers_, [](const Marker& m) {
         return m.age >= (m.kind == Marker::Outside ? kOutsideLife
+                         : m.kind == Marker::Scatter ? kScatterLife
                          : m.kind == Marker::Move || m.kind == Marker::AttackGround || m.kind == Marker::AttackMove ? kMoveLife
                                                                                                                  : kAttackLife);
     });
@@ -270,6 +280,33 @@ void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
         cross(r, project, hoverX_, hoverY_, 7.0f, 1.3f, SDL_FColor{0.95f, 0.2f, 0.16f, a});
     }
     for (const Marker& m : markers_) {
+        if (m.kind == Marker::Scatter) {
+            const float t = std::clamp(m.age / kScatterLife, 0.0f, 1.0f);
+            const float e = easeOut(t);
+            const float a = 1.0f - t;
+            const SDL_FColor col{0.55f, 1.0f, 0.65f, 0.9f * a};
+            const float rad = 6.0f + 22.0f * e;
+            ring(r, project, m.x, m.y, rad - 1.0f, rad + 0.8f, col, 0.75f);
+            const Uint8 la = Uint8(std::clamp(int(a * 230.0f), 0, 230));
+            SDL_SetRenderDrawColor(r, 150, 255, 165, la);
+            for (int k = 0; k < 4; ++k) {
+                const float ang = 0.78539816f + float(k) * 1.5707963f;
+                const float ca = std::cos(ang), sa = std::sin(ang);
+                const float r0 = 8.0f + 12.0f * e, r1 = 16.0f + 22.0f * e;
+                float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                if (project(m.x + ca * r0, m.y + sa * r0, x0, y0) && project(m.x + ca * r1, m.y + sa * r1, x1, y1)) {
+                    SDL_RenderLine(r, x0, y0, x1, y1);
+                    const float ddx = x1 - x0, ddy = y1 - y0;
+                    const float dl = std::hypot(ddx, ddy);
+                    if (dl > 3.0f) {
+                        const float ux = ddx / dl, uy = ddy / dl;
+                        SDL_RenderLine(r, x1, y1, x1 - ux * 5.0f - uy * 3.5f, y1 - uy * 5.0f + ux * 3.5f);
+                        SDL_RenderLine(r, x1, y1, x1 - ux * 5.0f + uy * 3.5f, y1 - uy * 5.0f - ux * 3.5f);
+                    }
+                }
+            }
+            continue;
+        }
         if (m.kind == Marker::Outside) {  // a click beyond the map: the cross pops, then fades
             const float t = std::clamp(m.age / kOutsideLife, 0.0f, 1.0f);
             const float a = t < 0.5f ? 1.0f : 1.0f - (t - 0.5f) / 0.5f;

@@ -1563,6 +1563,21 @@ void Session::drawClassicPeekLabel() {
 // Tactical pause: a bold "PAUSED" in a dark plate with the house accent, centred on cx with its top at
 // y, and a smaller hint below (the key only when the last input was not touch). scale = UI text scale.
 void Session::drawTacticalPauseMark(float cx, float y, float scale) {
+    // Subtle amber edge vignette around the battlefield in Enhanced / 3D so Tactical Pause feels unmistakable.
+    if (!classicUi() && viewW_ > 0 && viewH_ > 0) {
+        const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.004f);
+        const float band = skin_->px(18.0f);
+        for (int i = 0; i < 4; ++i) {
+            const float step = band / 4.0f;
+            const Uint8 a = Uint8(std::clamp(int((42.0f + 16.0f * pulse) * float(4 - i) / 4.0f), 0, 75));
+            const render::Colour c{235, 165, 62, a};
+            const float off = float(i) * step;
+            skin_->fill({0, off, float(viewW_), step}, c);
+            skin_->fill({0, float(viewH_) - off - step, float(viewW_), step}, c);
+            skin_->fill({off, band, step, std::max(0.0f, float(viewH_) - 2 * band)}, c);
+            skin_->fill({float(viewW_) - off - step, band, step, std::max(0.0f, float(viewH_) - 2 * band)}, c);
+        }
+    }
     const std::string t = render::tr("PAUSED");
     const std::string hint = render::tr(touchInput_ ? "Orders run when the game resumes" : "Orders run when the game resumes (Space)");
     const float big = scale * 2.0f, small = scale;
@@ -1948,7 +1963,19 @@ bool Session::doHotkey(KeyAction a) {
             if (me.units[i].selected && deployable(world, side, i)) world.orderDeploy(side, i);
         return true;
     case KeyAction::Scatter:
-        if (!ended) world.orderScatterSelected(side);
+        if (!ended && world.orderScatterSelected(side) && !mapRenderer_->classicSelection) {
+            const auto& me = world.sides()[std::size_t(side)];
+            double sx = 0, sy = 0;
+            int n = 0;
+            for (int i : world.orderGroup(side)) {
+                const auto& u = me.units[std::size_t(i)];
+                if (!u.alive || u.state == game::UnitState::Dead) continue;
+                sx += double(game::fixToPixel(u.posX));
+                sy += double(game::fixToPixel(u.posY));
+                ++n;
+            }
+            if (n > 0) orderFeedback_.addScatter(float(sx / n), float(sy / n));
+        }
         return true;
     case KeyAction::Guard:
         if (!ended && world.orderGuardSelected(side)) mentatSpeech("GUARDING", false);
