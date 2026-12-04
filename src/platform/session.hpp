@@ -388,6 +388,9 @@ private:
     bool overUi(float x, float y) const;
     // Control group 1..10: select its units, or (assign) make the selection the group.
     void controlGroup(int grp, bool assign);
+    void drawControlGroups();
+    int controlGroupAt(float x, float y) const;
+    std::array<SDL_FRect, 10> groupCards_{};
     void syncUiArt();
     void layout();
     void drawPauseMenu(Ui& ui);

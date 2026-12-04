@@ -2402,11 +2402,68 @@ bool Session::overUi(float x, float y) const {
         const SDL_FPoint p{x, y};
         return hud_->contains(x, y) || hud_->inDrawer(x, y) || SDL_PointInRectFloat(&p, &minimapArea_);
     }
-    return x >= viewW_ || command_->contains(x, y) || sidebar_->contains(x, y);
+    return controlGroupAt(x, y) != 0 || x >= viewW_ || command_->contains(x, y) || sidebar_->contains(x, y);
 }
 
 // Control groups (render/control_groups.hpp): single player Unit::groupId as the original; multiplayer this
 // player's own table - the UI never changes simulated World state outside the order stream.
+int Session::controlGroupAt(float x, float y) const {
+    if (classicUi() || phone_ || replay_) return 0;
+    const SDL_FPoint point{x, y};
+    for (int i = 0; i < int(groupCards_.size()); ++i)
+        if (SDL_PointInRectFloat(&point, &groupCards_[i])) return i + 1;
+    return 0;
+}
+
+void Session::drawControlGroups() {
+    groupCards_.fill({});
+    if (replay_) return;
+    struct Group { int type = -1, count = 0, selected = 0; };
+    std::array<Group, 10> groups{};
+    const auto& owner = world_->sides()[playerSide_];
+    int selected = 0;
+    for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
+        const auto& u = owner.units[i];
+        if (!u.alive || u.state == game::UnitState::Dead) continue;
+        selected += u.selected;
+        const int group = groups_.groupOf(u);
+        if (group < 1 || group > 10) continue;
+        auto& g = groups[group - 1];
+        if (!g.count) g.type = u.type;
+        ++g.count;
+        g.selected += u.selected;
+    }
+    if (selected)
+        for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i))
+            if (owner.buildings[i].selected) { ++selected; break; }
+
+    const float pad = skin_->px(4), width = skin_->px(43), height = skin_->px(26);
+    const int columns = std::max(1, int((viewW_ - pad) / (width + pad)));
+    int slot = 0;
+    for (int i = 0; i < int(groups.size()); ++i) {
+        const auto& g = groups[i];
+        if (!g.count) continue;
+        auto& rect = groupCards_[i];
+        rect = {pad + (slot % columns) * (width + pad), outH_ - (1 + slot / columns) * (height + pad), width, height};
+        ++slot;
+        const bool active = selected == g.count && g.selected == g.count;
+        const auto state = active ? render::UiSkin::Bezel::Lit : render::UiSkin::Bezel::Normal;
+        skin_->bezelUnder(rect, state);
+        const auto inner = skin_->bezelInner(rect);
+        skin_->sprite(iconSprites_->get(data_->templates.firstUnitIconFrame + g.type, owner.house), inner);
+        skin_->bezelOver(rect, state);
+        auto badge = [&](const std::string& text, bool left) {
+            const float scale = skin_->ts(), w = skin_->textW(text, scale, true), h = skin_->textH(scale);
+            const float x = left ? inner.x : inner.x + inner.w - w, y = left ? inner.y : inner.y + inner.h - h;
+            skin_->fill({x, y, w, h}, {18, 12, 8, 225});
+            skin_->label(text, x, y, left ? render::UiSkin::kGold : render::UiSkin::kSand, scale, true);
+        };
+        badge(std::to_string((i + 1) % 10), true);
+        badge(std::to_string(g.count), false);
+        if (active) skin_->outline(rect, render::UiSkin::kGold, skin_->px(1.5f));
+    }
+}
+
 void Session::controlGroup(int grp, bool assign) {
     if (assign) {
         groups_.assign(*world_, playerSide_, grp);
@@ -2708,6 +2765,10 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
+            if (const int group = controlGroupAt(x, y)) {
+                if (button == SDL_BUTTON_LEFT) controlGroup(group, false);
+                break;
+            }
             // Every right press clears the repair / sell click mode (0x4433a0).
             if (button == SDL_BUTTON_RIGHT && (cursorMode_ == 2 || cursorMode_ == 3)) {
                 cursorMode_ = 0;
@@ -2866,7 +2927,7 @@ void Session::handleEvent(const SDL_Event& ev) {
             if (dragging_ && rightMoved_ && smoothCam())
                 camSmooth_.dragRelease(double(SDL_GetTicksNS()) / 1e9, 6000.0f / cam_.zoom);
             dragging_ = false;
-            if (!rightMoved_ && e.button.x < viewW_ && !ended && !beyondMap(e.button.x, e.button.y)) {
+            if (!rightMoved_ && !controlGroupAt(e.button.x, e.button.y) && e.button.x < viewW_ && !ended && !beyondMap(e.button.x, e.button.y)) {
                 if (originalControls()) {
                     // Original: a plain right click (no drag-scroll) deselects (already done on the press if the
                     // "Right-drag keeps selection" setting is off)
@@ -4883,6 +4944,7 @@ void Session::renderFrame(Ui& ui) {
     const float blockBottom = command_->blockBottom();
     sidebar_->draw(SDL_FRect{float(viewW_), blockBottom, float(outW_ - viewW_), float(outH_) - blockBottom}, world, playerSide_,
                    mouseX_, mouseY_);
+    drawControlGroups();
     command_->drawTopBar(world, playerSide_, mouseX_, mouseY_);
     if (tacticalPaused_ && !paused_)  // below the classic view's caption
         drawTacticalPauseMark(viewW_ / 2.0f, command_->topBarH() + skin_->px(peek ? 26 : 8), skin_->ts());
