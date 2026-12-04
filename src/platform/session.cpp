@@ -4667,6 +4667,39 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             }
         }
     }
+
+    // Repair mode: show HP % and exact estimated repair cost (or Repairing status) when hovering an own damaged building.
+    if (cursorMode_ == 2 && mouseX_ >= 0 && mouseX_ < viewW_ && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
+        float wx = 0, wy = 0;
+        screenToWorld(mouseX_, mouseY_, wx, wy, false);
+        const int tx = int(std::floor(wx / 32.0f)), ty = int(std::floor(wy / 32.0f));
+        int bs = -1, bi = -1;
+        if (const game::Building* b = world.buildingAt(tx, ty, bs, bi);
+            b && bs == playerSide_ && !(b->flags & (game::building_flags::kBuildup | game::building_flags::kSelling | game::building_flags::kSold))) {
+            const auto& bt = T.buildings[b->type];
+            if (bt.hitPoints > 0 && b->health < int(bt.hitPoints)) {
+                const int hpPct = std::clamp(int(std::int64_t(std::max(0, int(b->health))) * 100 / bt.hitPoints), 0, 99);
+                const std::uint32_t v = std::max<std::uint32_t>(1u, world.rules().vars->buildingRepairValue);
+                const std::uint32_t cost = world.buildingCost(b->type, 0, bs);
+                const std::uint32_t perStep = std::max<std::uint32_t>(1u, ((cost * v) >> 1) / bt.hitPoints);
+                const std::uint32_t missing = std::uint32_t(int(bt.hitPoints) - std::max(0, int(b->health)));
+                const std::uint32_t steps = (missing + v - 1u) / v;
+                const std::uint32_t totalCost = steps * perStep;
+                const bool active = (b->flags & game::building_flags::kRepairing) != 0;
+                const std::string tag = active ? render::trf("Repairing %d%%", hpPct)
+                                               : ("HP " + std::to_string(hpPct) + "%  (-$" + std::to_string(totalCost) + ")");
+                const float ts = skin_->ts() * 1.0f;
+                const float tw = skin_->textW(tag, ts, true), th = skin_->textH(ts);
+                const float pad = skin_->px(4.0f);
+                const float px = std::clamp(mouseX_ + skin_->px(12.0f), 4.0f, std::max(4.0f, float(viewW_) - tw - 2 * pad - 4.0f));
+                const float py = std::max(4.0f, mouseY_ - th - 2 * pad - skin_->px(8.0f));
+                const SDL_FRect box{std::round(px), std::round(py), std::round(tw + 2 * pad), std::round(th + 2 * pad)};
+                skin_->fill(box, render::Colour{18, 24, 14, 232});
+                skin_->outline(box, active ? render::UiSkin::kGood : render::UiSkin::kWarn, std::max(1.0f, skin_->px(1.0f)));
+                skin_->label(tag, box.x + pad, box.y + pad, active ? render::UiSkin::kGood : render::UiSkin::kSand, ts, true);
+            }
+        }
+    }
 }
 
 void Session::drawIdleHarvesterBadge(const game::World& world) {
