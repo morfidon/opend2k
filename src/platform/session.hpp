@@ -740,6 +740,10 @@ private:
     void toGameEvent(SDL_Event& e) const;       // the same for a mouse event's coordinates
     SDL_FRect minimapArea_{};
     SDL_FRect threatArrowRect_{};
+    int prevRadarOn_ = -1;
+    Uint64 radarBootMs_ = 0;
+    Uint64 minimapJumpMs_ = 0;
+    float minimapJumpWx_ = 0.0f, minimapJumpWy_ = 0.0f;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};

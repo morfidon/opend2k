@@ -3222,6 +3222,9 @@ void Session::handleEvent(const SDL_Event& ev) {
                     } else {
                         glideViewOn(mwx, mwy);
                         minimapDrag_ = true;
+                        minimapJumpMs_ = SDL_GetTicks();
+                        minimapJumpWx_ = mwx;
+                        minimapJumpWy_ = mwy;
                     }
                 } else if (button == SDL_BUTTON_RIGHT) {
                     if (originalControls()) deselectAll();
@@ -6586,6 +6589,10 @@ void Session::renderFrame(Ui& ui) {
     // The radar follows the original's rule (outpost and power >= 100 %, World::radarActive);
     // off: a "radar offline" screen fading in over 64 frames (the original fades its house logo
     // in, FUN_00425fa0).
+    const bool radarNow = radarOn();
+    const Uint64 radarMs = SDL_GetTicks();
+    if (prevRadarOn_ == 0 && radarNow) radarBootMs_ = radarMs;
+    prevRadarOn_ = radarNow ? 1 : 0;
     if (minimapLive()) {
         // Minimap without radar: Navigate (not original, like the PS1 version): with the radar off a black
         // box with only the camera rectangle - nothing revealed; clicks move the camera only.
@@ -6595,12 +6602,51 @@ void Session::renderFrame(Ui& ui) {
         std::vector<SDL_FPoint> footprint;
         minimap_->setHold(minimapDrag_);  // (zoomed: the window stays still under a dragging cursor)
         minimap_->draw(minimapArea_, cam_, viewW_, viewH, 1.0f, true, viewFootprint3D(footprint) ? &footprint : nullptr);
-        if (radarOn()) {  // (zoomed minimap: the whole map's rectangle, clipped to the radar box)
+        if (radarNow) {  // (zoomed minimap: the whole map's rectangle, clipped to the radar box)
             const SDL_FRect fit = minimap_->placement(minimapArea_);
             const SDL_Rect clip{int(fit.x), int(fit.y), int(std::ceil(fit.w)), int(std::ceil(fit.h))};
             SDL_SetRenderClipRect(r_, &clip);
             radarAlarm_.draw(r_, minimap_->mapRect(), world.width(), world.height());
             SDL_SetRenderClipRect(r_, nullptr);
+        }
+        // Minimap camera-jump reticle flash (300 ms snap-in at the clicked world point).
+        if (minimapJumpMs_ > 0 && radarMs >= minimapJumpMs_ && radarMs - minimapJumpMs_ < 300 && world.width() > 0 && world.height() > 0) {
+            const float u = float(radarMs - minimapJumpMs_) / 300.0f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            const SDL_FRect mr = minimap_->mapRect();
+            const SDL_FRect fit = minimap_->placement(minimapArea_);
+            const float jx = mr.x + mr.w * (minimapJumpWx_ / (32.0f * float(world.width())));
+            const float jy = mr.y + mr.h * (minimapJumpWy_ / (32.0f * float(world.height())));
+            const float rad = skin_->px(13.0f - 8.0f * ease);
+            const float arm = skin_->px(4.0f);
+            const SDL_Rect clip{int(fit.x), int(fit.y), int(std::ceil(fit.w)), int(std::ceil(fit.h))};
+            SDL_SetRenderClipRect(r_, &clip);
+            SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(r_, 255, 236, 165, Uint8(std::clamp(int((1.0f - u) * 245.0f), 0, 245)));
+            const float xs[2] = {jx - rad, jx + rad}, ys[2] = {jy - rad, jy + rad};
+            for (float cx : xs)
+                for (float cy : ys) {
+                    const float sx = cx < jx ? 1.0f : -1.0f, sy = cy < jy ? 1.0f : -1.0f;
+                    SDL_RenderLine(r_, cx, cy, cx + sx * arm, cy);
+                    SDL_RenderLine(r_, cx, cy, cx, cy + sy * arm);
+                }
+            SDL_SetRenderClipRect(r_, nullptr);
+        }
+        // Holographic radar boot-up scanline sweep when radar comes online (~380 ms).
+        if (radarNow && radarBootMs_ > 0 && radarMs >= radarBootMs_ && radarMs - radarBootMs_ < 380) {
+            const float u = float(radarMs - radarBootMs_) / 380.0f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            const float scanY = minimapArea_.y + minimapArea_.h * ease;
+            const float belowH = std::max(0.0f, minimapArea_.y + minimapArea_.h - scanY);
+            if (belowH > 0.5f) {
+                skin_->fill({minimapArea_.x, scanY, minimapArea_.w, belowH},
+                            render::Colour{6, 14, 10, Uint8(std::clamp(int((1.0f - u) * 190.0f), 0, 190))});
+            }
+            const float beamH = std::max(2.0f, skin_->px(2.5f));
+            skin_->fill({minimapArea_.x, std::max(minimapArea_.y, scanY - beamH * 0.5f), minimapArea_.w, beamH},
+                        render::Colour{145, 255, 175, Uint8(std::clamp(int((1.0f - u) * 240.0f), 0, 240))});
+            skin_->outline(minimapArea_, render::Colour{130, 255, 165, Uint8(std::clamp(int((1.0f - u) * 220.0f), 0, 220))},
+                           std::max(1.0f, skin_->px(1.2f)));
         }
         if (minimap_->zoom() > 1.0f && skin_) {  // the zoom factor in the radar's corner
             const std::string z = "x" + std::to_string(int(minimap_->zoom()));
