@@ -369,6 +369,7 @@ void Session::toGameEvent(SDL_Event& e) const {
 void Session::createWorld() {
     radarAlarm_ = {};
     alertLog_.clear();
+    if (minimap_) minimap_->resetZoom();
     camBookmarks_ = {};
     toastText_.clear();
     toastUntilMs_ = 0;
@@ -3365,6 +3366,14 @@ void Session::handleEvent(const SDL_Event& ev) {
         mx *= ppp;
         my *= ppp;
         if (sidebarLive(mx, my)) { sidebar_->scroll(mx, my, e.wheel.y); break; }
+        // Not original: the wheel over the minimap zooms it (x1 / x2 / x4) on large maps.
+        if (!phone_ && minimapLive() && e.wheel.y != 0) {
+            const SDL_FPoint p{mx, my};
+            if (SDL_PointInRectFloat(&p, &minimapArea_)) {
+                minimap_->stepZoom(e.wheel.y > 0 ? 1 : -1);
+                break;
+            }
+        }
         if (overUi(mx, my)) break;
         if (view3d() && (SDL_GetModState() & SDL_KMOD_CTRL)) {  // 3D: Ctrl+wheel tilts
             camTilt_ = std::clamp(camTilt_ - e.wheel.y * 0.06f, render3d::Camera3D::kMinTilt, render3d::Camera3D::kMaxTilt);
@@ -5896,8 +5905,23 @@ void Session::renderFrame(Ui& ui) {
         minimap_->rebuild(world, playerSide_, !world.radarActive(playerSide_));
         skin_->fill(minimapArea_, render::Colour{4, 4, 4, 255});
         std::vector<SDL_FPoint> footprint;
+        minimap_->setHold(minimapDrag_);  // (zoomed: the window stays still under a dragging cursor)
         minimap_->draw(minimapArea_, cam_, viewW_, viewH, 1.0f, true, viewFootprint3D(footprint) ? &footprint : nullptr);
-        if (radarOn()) radarAlarm_.draw(r_, minimap_->placement(minimapArea_), world.width(), world.height());
+        if (radarOn()) {  // (zoomed minimap: the whole map's rectangle, clipped to the radar box)
+            const SDL_FRect fit = minimap_->placement(minimapArea_);
+            const SDL_Rect clip{int(fit.x), int(fit.y), int(std::ceil(fit.w)), int(std::ceil(fit.h))};
+            SDL_SetRenderClipRect(r_, &clip);
+            radarAlarm_.draw(r_, minimap_->mapRect(), world.width(), world.height());
+            SDL_SetRenderClipRect(r_, nullptr);
+        }
+        if (minimap_->zoom() > 1.0f && skin_) {  // the zoom factor in the radar's corner
+            const std::string z = "x" + std::to_string(int(minimap_->zoom()));
+            const float ts = skin_->ts() * 0.8f, tw = skin_->textW(z, ts, true), th = skin_->textH(ts);
+            const SDL_FRect fit = minimap_->placement(minimapArea_);
+            const SDL_FRect bg{std::round(fit.x + fit.w - tw - skin_->px(5)), std::round(fit.y + skin_->px(2)), std::round(tw + skin_->px(4)), std::round(th)};
+            skin_->fill(bg, render::Colour{0, 0, 0, 170});
+            skin_->label(z, bg.x + skin_->px(2), bg.y, render::UiSkin::kGold, ts, true);
+        }
     } else {
         if (radarFade_ == 0) radarFade_ = 1;
         skin_->radarOff(minimapArea_, float(std::min(radarFade_, 64)) / 64.0f, render::tr("RADAR OFFLINE"));

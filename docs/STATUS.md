@@ -715,6 +715,7 @@ Original controls: a right click on the battlefield deselects. With **Drag keeps
 | Esc | cancel (attack-move, placement) / in-game menu | yes | |
 | Space / Pause | tactical pause (Options → Tactical pause; network game: pause request) | no | |
 | Arrow keys | scroll the map | yes | |
+| Mouse wheel over the minimap | zoom the minimap x1 / x2 / x4 around the camera (Enhanced / 3D, not the phone layout) | no | the window holds still while dragging on it |
 | Tab (hold) | classic view (Enhanced / 3D); network game: the player board | no | |
 | Enter | network game: chat line (Enter sends, Esc cancels; every key goes into the line) | no | |
 | Ctrl+Shift+C | cheats page (Cheats on) | no | |

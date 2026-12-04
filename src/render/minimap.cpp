@@ -89,14 +89,51 @@ SDL_FRect Minimap::placement(const SDL_FRect& area) const {
     return SDL_FRect{std::round(area.x + (area.w - mw) / 2), std::round(area.y + (area.h - mh) / 2), mw, mh};
 }
 
+void Minimap::stepZoom(int dir) {
+    if (dir > 0) zoomWant_ = std::min(zoomWant_ * 2.0f, 4.0f);
+    else if (dir < 0) zoomWant_ = std::max(zoomWant_ * 0.5f, 1.0f);
+}
+
 void Minimap::draw(const SDL_FRect& area, const Camera& cam, int viewW, int viewH, float alpha, bool background,
                    const std::vector<SDL_FPoint>* footprint) {
     if (!tex_) return;
-    const SDL_FRect dst = placement(area);
+    const SDL_FRect fit = placement(area);
+    shownArea_ = fit;
+    // Zoom (not original): ease the shown factor (~150 ms), centre on the camera unless held.
+    const unsigned long long now = SDL_GetTicks();
+    const float dt = lastMs_ == 0 ? 1.0f : std::clamp(float(now - lastMs_) / 1000.0f, 0.0f, 0.1f);
+    lastMs_ = now;
+    zoomShown_ += (zoomWant_ - zoomShown_) * std::min(1.0f, dt * 14.0f);
+    if (std::abs(zoomWant_ - zoomShown_) < 0.01f) zoomShown_ = zoomWant_;
+    const float camCx = cam.x + viewW / (2.0f * cam.zoom), camCy = cam.y + viewH / (2.0f * cam.zoom);
+    if (!hold_ || centreX_ < 0) {
+        centreX_ = camCx;
+        centreY_ = camCy;
+    }
+    SDL_FRect dst = fit;
+    if (zoomShown_ > 1.0f) {
+        dst.w = fit.w * zoomShown_;
+        dst.h = fit.h * zoomShown_;
+        const float k0 = dst.w / (w_ * 32.0f);
+        dst.x = std::round(std::clamp(fit.x + fit.w / 2 - centreX_ * k0, fit.x + fit.w - dst.w, fit.x));
+        dst.y = std::round(std::clamp(fit.y + fit.h / 2 - centreY_ * k0, fit.y + fit.h - dst.h, fit.y));
+    }
     scale_ = dst.w / w_;
     const float mw = dst.w, mh = dst.h;
     dx_ = dst.x;
     dy_ = dst.y;
+    struct Clip {  // the zoomed map is clipped to the fit rectangle
+        SDL_Renderer* r;
+        bool had;
+        SDL_Rect old{};
+        Clip(SDL_Renderer* rr, const SDL_FRect& f, bool on) : r(rr), had(SDL_RenderClipEnabled(rr)) {
+            if (had) SDL_GetRenderClipRect(r, &old);
+            if (!on) return;
+            const SDL_Rect c{int(std::floor(f.x)), int(std::floor(f.y)), int(std::ceil(f.w)), int(std::ceil(f.h))};
+            SDL_SetRenderClipRect(r, &c);
+        }
+        ~Clip() { SDL_SetRenderClipRect(r, had ? &old : nullptr); }
+    } clip(r_, fit, zoomShown_ > 1.0f);
 
     if (background) {
         SDL_SetRenderDrawColor(r_, 0, 0, 0, Uint8(200 * alpha));
@@ -132,6 +169,7 @@ void Minimap::draw(const SDL_FRect& area, const Camera& cam, int viewW, int view
 }
 
 bool Minimap::screenToWorld(float sx, float sy, float& wx, float& wy) const {
+    if (sx < shownArea_.x || sy < shownArea_.y || sx >= shownArea_.x + shownArea_.w || sy >= shownArea_.y + shownArea_.h) return false;
     const float mx = (sx - dx_) / scale_, my = (sy - dy_) / scale_;
     if (mx < 0 || my < 0 || mx >= w_ || my >= h_) return false;
     wx = mx * 32.0f;

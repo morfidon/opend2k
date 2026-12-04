@@ -41,6 +41,16 @@ public:
     SDL_FRect placement(const SDL_FRect& area) const;
     // Converts a screen point inside the last drawn area to world pixels; false if outside.
     bool screenToWorld(float sx, float sy, float& wx, float& wy) const;
+    // Zoom (not original; for large maps): 1 = the whole map; 2 / 4 = that magnification around the
+    // camera, clipped to the area. The shown zoom eases to the wanted one. hold: keep the shown
+    // window still (while the player drags on the minimap the camera follows the cursor, and a
+    // window following the camera would run away under it).
+    void stepZoom(int dir);  // dir > 0: 1 -> 2 -> 4, dir < 0 back
+    float zoom() const { return zoomWant_; }
+    void resetZoom() { zoomWant_ = zoomShown_ = 1.0f; }
+    void setHold(bool hold) { hold_ = hold; }
+    // The whole map's rectangle as last drawn (larger than the area when zoomed; screen pixels).
+    SDL_FRect mapRect() const { return SDL_FRect{dx_, dy_, w_ * scale_, h_ * scale_}; }
 
 private:
     SDL_Renderer* r_;
@@ -50,6 +60,11 @@ private:
     std::vector<formats::Rgba> px_;
     int w_ = 0, h_ = 0;
     float dx_ = 0, dy_ = 0, scale_ = 1;  // last drawn placement
+    SDL_FRect shownArea_{};               // the last drawn area (fit placement): clicks outside it miss
+    float zoomWant_ = 1.0f, zoomShown_ = 1.0f;
+    float centreX_ = -1, centreY_ = -1;   // world pixels the zoomed window centres on
+    bool hold_ = false;
+    unsigned long long lastMs_ = 0;
 };
 
 }  // namespace d2k::render
