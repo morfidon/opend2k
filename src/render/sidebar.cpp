@@ -582,11 +582,11 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
     }
 }
 
-void Sidebar::drawPower(unsigned percent, float dt) {
+void Sidebar::drawPower(unsigned actualPercent, unsigned previewPercent, float dt) {
     // The original's power bar (FUN_00425860): the bottom min(percent, 200) / 200 filled in red
     // (< 51 %), yellow (< 100 %) or green; here a modern meter with a tick at 100 %,
-    // smoothly interpolated and gently pulsing when below 100 %.
-    const float target = float(std::min(200u, percent));
+    // smoothly interpolated, plus a pulsing delta preview segment when hovering a building card.
+    const float target = float(std::min(200u, actualPercent));
     if (shownPower_ < 0.0f || dt <= 0.0f) {
         shownPower_ = target;
     } else {
@@ -598,15 +598,40 @@ void Sidebar::drawPower(unsigned percent, float dt) {
                    : shownPower_ < 100.0f ? Colour{240, 200, 60, 255}
                                           : Colour{90, 220, 90, 255};
     skin_.meter(power_, shownPower_ / 200.0f, c, 0.5f);
-    if (percent < 100) {
-        const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.008f);
-        const Colour warn = percent < 51 ? Colour{255, 80, 56, Uint8(70 + 145 * pulse)}
-                                         : Colour{255, 200, 64, Uint8(55 + 125 * pulse)};
+    const Uint64 now = SDL_GetTicks();
+    if (previewPercent != actualPercent) {
+        const float pulse = 0.5f + 0.5f * std::sin(float(now) * 0.011f);
+        const float curFrac = std::clamp(shownPower_ / 200.0f, 0.0f, 1.0f);
+        const float prevFrac = std::clamp(float(std::min(200u, previewPercent)) / 200.0f, 0.0f, 1.0f);
+        const float yCur = power_.y + power_.h * (1.0f - curFrac);
+        const float yPrev = power_.y + power_.h * (1.0f - prevFrac);
+        const float in = std::max(1.0f, skin_.px(1.0f));
+        const float segW = std::max(1.0f, power_.w - 2.0f * in);
+        if (prevFrac > curFrac) {
+            // Power producer (e.g. Windtrap): pulsing bright green gain segment above current fill.
+            skin_.fill({power_.x + in, yPrev, segW, std::max(2.0f, yCur - yPrev)},
+                       Colour{120, 255, 145, Uint8(std::clamp(int(120.0f + 120.0f * pulse), 0, 240))});
+        } else if (prevFrac < curFrac) {
+            // Power consumer: pulsing amber/red loss segment inside current fill.
+            const bool dropsLow = previewPercent < 100 && actualPercent >= 100;
+            const Colour dc = dropsLow ? Colour{255, 72, 52, Uint8(std::clamp(int(145.0f + 105.0f * pulse), 0, 250))}
+                                       : Colour{255, 192, 64, Uint8(std::clamp(int(115.0f + 110.0f * pulse), 0, 225))};
+            skin_.fill({power_.x + in, yCur, segW, std::max(2.0f, yPrev - yCur)}, dc);
+            if (dropsLow) {
+                const SDL_FRect halo{power_.x - 1.0f, power_.y - 1.0f, power_.w + 2.0f, power_.h + 2.0f};
+                skin_.outline(halo, Colour{255, 84, 56, Uint8(std::clamp(int(110.0f + 140.0f * pulse), 0, 250))},
+                              std::max(1.0f, skin_.px(1.3f)));
+            }
+        }
+    }
+    if (actualPercent < 100) {
+        const float pulse = 0.5f + 0.5f * std::sin(float(now) * 0.008f);
+        const Colour warn = actualPercent < 51 ? Colour{255, 80, 56, Uint8(70 + 145 * pulse)}
+                                               : Colour{255, 200, 64, Uint8(55 + 125 * pulse)};
         const SDL_FRect halo{power_.x - 1.0f, power_.y - 1.0f, power_.w + 2.0f, power_.h + 2.0f};
         skin_.outline(halo, warn, std::max(1.0f, skin_.px(1.0f)));
     }
     // Brownout flicker when dropping below 100% power; upward energy sweep when power is restored.
-    const Uint64 now = SDL_GetTicks();
     if (powerTransitionMs_ > 0 && now >= powerTransitionMs_) {
         const Uint64 age = now - powerTransitionMs_;
         if (powerTransitionToLow_ && age < 560) {
@@ -914,7 +939,7 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
                           std::max(1.0f, skin_.px(1.2f)));
         }
     }
-    drawPower(powerPercent, dt);
+    drawPower(actualPowerPercent, powerPercent, dt);
     // Scroll hint: a soft shadow at the tray edge that has more content beyond it.
     if (s > 0) for (int i = 0; i < 4; ++i) skin_.fill({inner.x, inner.y + i * k, inner.w, k}, Colour{0, 0, 0, Uint8(120 - 30 * i)});
     if (s + inner.h < contentH_ - 1)

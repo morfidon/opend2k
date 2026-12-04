@@ -103,7 +103,7 @@ private:
     void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f, bool sheen = false);
     void drawShortfall(const SDL_FRect& rc, int remainingCost, int credits);
     void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st, float pop = 0.0f);
-    void drawPower(unsigned percent, float dt);
+    void drawPower(unsigned actualPercent, unsigned previewPercent, float dt);
     void drawFooter(float mouseX, float mouseY);
     int arrowAt(float x, float y) const;
     SDL_FRect arrowRect(int i) const;
