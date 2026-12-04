@@ -63,12 +63,14 @@ private:
     SDL_FRect powerRect() const;
     SDL_FRect timerRect() const;
 
-    struct ArmyGroup { int type, count; };
+    struct ArmyGroup { int type, count; float hpFrac; };
     static constexpr int kArmyPage = 5;
     std::vector<ArmyGroup> army_;
     int armyStart_ = 0;
     int lastArmyType_ = -1;
     SDL_FRect lastArmyRect_{};
+    int armyPopType_ = -1;
+    Uint64 armyPopMs_ = 0;
     int armySlotAt(float x, float y) const;
     float armyHeight() const { return army_.empty() ? 0.f : 23.f; }
     SDL_FRect armyRect(int slot) const;

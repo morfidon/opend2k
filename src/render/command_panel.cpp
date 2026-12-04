@@ -40,14 +40,23 @@ SDL_FRect CommandPanel::radarRect() const {
 
 void CommandPanel::updateArmy(const game::World& w, int side) {
     std::array<int, formats::kMaxUnitTypes> counts{};
+    std::array<std::int64_t, formats::kMaxUnitTypes> hpSum{}, hpMax{};
     const auto& owner = w.sides()[side];
+    const auto& T = w.rules().templates->bin;
     for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
         const auto& u = owner.units[i];
-        if (u.selected && u.state != game::UnitState::Dead && u.type < counts.size()) ++counts[u.type];
+        if (u.selected && u.state != game::UnitState::Dead && u.type < counts.size()) {
+            ++counts[u.type];
+            hpSum[u.type] += std::max(0, int(u.health));
+            hpMax[u.type] += std::max(1, int(T.units[u.type].hitPoints));
+        }
     }
     army_.clear();
     for (int type = 0; type < int(counts.size()); ++type)
-        if (counts[type]) army_.push_back({type, counts[type]});
+        if (counts[type]) {
+            const float frac = hpMax[type] > 0 ? std::clamp(float(double(hpSum[type]) / double(hpMax[type])), 0.0f, 1.0f) : 1.0f;
+            army_.push_back({type, counts[type], frac});
+        }
     if (armyStart_ >= int(army_.size()) || army_.size() <= kArmyPage) armyStart_ = 0;
 }
 
@@ -71,17 +80,38 @@ int CommandPanel::armyTypeAt(float x, float y) const {
 
 void CommandPanel::drawArmy(const game::World& w, int side, SpriteCache& icons, float mouseX, float mouseY) {
     const int hot = armyTypeAt(mouseX, mouseY);
+    const Uint64 nowMs = SDL_GetTicks();
     for (int slot = 0; slot < kArmyPage && armyStart_ + slot < int(army_.size()); ++slot) {
         const auto group = army_[armyStart_ + slot];
-        const auto rect = armyRect(slot);
+        SDL_FRect rect = armyRect(slot);
+        float pop = 0.0f;
+        if (group.type == armyPopType_ && nowMs >= armyPopMs_) {
+            const float elapsed = float(nowMs - armyPopMs_);
+            if (elapsed < 130.0f) pop = std::sin((elapsed / 130.0f) * 3.14159265f);
+        }
+        if (pop > 0.0f) {
+            const float sx = rect.w * 0.04f * pop, sy = rect.h * 0.04f * pop;
+            rect = {rect.x + sx, rect.y + sy, rect.w - 2 * sx, rect.h - 2 * sy};
+        }
         const auto state = hot == group.type ? UiSkin::Bezel::Hot : UiSkin::Bezel::Normal;
         skin_.bezelUnder(rect, state);
         const auto inner = skin_.bezelInner(rect);
         skin_.sprite(icons.get(w.rules().templates->firstUnitIconFrame + group.type, w.sides()[side].house), inner);
         skin_.bezelOver(rect, state);
+        // Slim average HP bar for this unit type along the bottom of the card.
+        const float bh = std::max(2.0f, skin_.px(2.0f));
+        const SDL_FRect hpBar{inner.x, inner.y + inner.h - bh, inner.w, bh};
+        skin_.fill(hpBar, Colour{0, 0, 0, 185});
+        const Colour hc = group.hpFrac > 0.5f ? Colour{50, 225, 70, 240}
+                        : group.hpFrac > 0.25f ? Colour{245, 200, 50, 240}
+                                               : Colour{240, 55, 40, 240};
+        skin_.fill({hpBar.x, hpBar.y, std::round(hpBar.w * group.hpFrac), hpBar.h}, hc);
+        if (pop > 0.0f)
+            skin_.outline(rect, Colour{255, 224, 130, Uint8(std::clamp(int(pop * 235.0f), 0, 235))},
+                          std::max(1.0f, skin_.px(1.2f)));
         const auto count = std::to_string(group.count);
         const float scale = skin_.ts(), width = skin_.textW(count, scale, true), height = skin_.textH(scale);
-        const float x = inner.x + inner.w - width, y = inner.y + inner.h - height;
+        const float x = inner.x + inner.w - width, y = inner.y + inner.h - height - bh;
         skin_.fill({x - skin_.px(1), y, width + skin_.px(1), height}, {0, 0, 0, 210});
         skin_.label(count, x, y, UiSkin::kSand, scale, true);
     }
@@ -326,6 +356,8 @@ CommandAction CommandPanel::mouseDown(float x, float y, int button, int clicks, 
     if (slot >= 0) {
         lastArmyRect_ = armyRect(slot);
         lastArmyType_ = army_[armyStart_ + slot].type;
+        armyPopType_ = lastArmyType_;
+        armyPopMs_ = SDL_GetTicks();
         return {CommandAction::FilterUnitType, lastArmyType_};
     }
     const auto next = armyRect(kArmyPage);
