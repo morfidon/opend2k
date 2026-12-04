@@ -737,12 +737,58 @@ static void appendWeaponStats(std::vector<UiSkin::TipLine>& lines, const formats
     if (two) weaponLine(secondary, "Secondary");
 }
 
+// Not original: what a weapon is good against, from ARMOUR.BIN (its warhead's damage % versus each
+// armour type, the model's World::warheadVersus) averaged over the distinct armour types of the
+// game's infantry, ground vehicles and buildings (flyers, worms and the frigate left out). Two lines:
+// the best class, and the three percentages.
+static void appendCounterStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int weaponId) {
+    const auto& T = world.rules().templates->bin;
+    const formats::ArmourTable* armour = world.rules().armour;
+    if (!armour || weaponId < 0 || weaponId >= T.weaponCount || weaponId >= formats::kMaxWeapons) return;
+    const int wh = T.weapons[weaponId].warhead;
+    if (wh < 0 || wh >= formats::kOrigWarheads) return;
+    const auto& vs = armour->warheads[std::size_t(wh)].versusArmour;
+    std::array<std::array<bool, formats::kOrigArmourTypes>, 3> seen{};  // infantry, vehicles, buildings
+    for (int t = 0; t < int(T.unitCount); ++t) {
+        const auto& u = T.units[t];
+        const int beh = u.specialBehavior;
+        if (u.hitPoints == 0 || beh == game::behaviour::kSandworm || beh == game::behaviour::kFrigate || beh == game::behaviour::kCarryall ||
+            beh == game::behaviour::kOrnithopter || beh == game::behaviour::kDeathHand || beh == game::behaviour::kBird)
+            continue;
+        if (u.armorType < formats::kOrigArmourTypes) seen[u.isInfantry ? 0 : 1][u.armorType] = true;
+    }
+    for (int t = 0; t < int(T.buildingCount); ++t) {
+        const auto& b = T.buildings[t];
+        if (b.hitPoints == 0 || b.specialBehavior == game::building_behaviour::kConcrete) continue;
+        if (b.armorType < formats::kOrigArmourTypes) seen[2][b.armorType] = true;
+    }
+    int pct[3] = {-1, -1, -1};
+    for (int c = 0; c < 3; ++c) {
+        int sum = 0, n = 0;
+        for (int a = 0; a < formats::kOrigArmourTypes; ++a)
+            if (seen[std::size_t(c)][std::size_t(a)]) {
+                sum += vs[std::size_t(a)];
+                ++n;
+            }
+        if (n) pct[c] = (sum + n / 2) / n;
+    }
+    if (pct[0] < 0 || pct[1] < 0 || pct[2] < 0) return;
+    static const char* const kClass[3] = {"infantry", "vehicles", "buildings"};
+    int best = 0;
+    for (int c = 1; c < 3; ++c)
+        if (pct[c] > pct[best]) best = c;
+    const bool even = pct[best] - std::min({pct[0], pct[1], pct[2]}) < 15;
+    lines.push_back({even ? std::string(tr("Good all-round")) : trf("Best against %s", tr(kClass[best])), UiSkin::kGood});
+    lines.push_back({trf("Damage vs infantry %d%%  vehicles %d%%  buildings %d%%", pct[0], pct[1], pct[2]), UiSkin::kDim});
+}
+
 void appendBuildingStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type) {
     const auto& templates = world.rules().templates->bin;
     const auto& building = templates.buildings[type];
     if (building.specialBehavior == game::building_behaviour::kOutpost)
         lines.push_back({tr("Enables radar at 100% power or more"), UiSkin::kSand});
     appendWeaponStats(lines, templates, building.primaryWeapon, building.secondaryWeapon);
+    appendCounterStats(lines, world, building.primaryWeapon);
 }
 
 void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& world, int type, bool includeMaxHp) {
@@ -750,6 +796,7 @@ void appendUnitStats(std::vector<UiSkin::TipLine>& lines, const game::World& wor
     const auto& unit = templates.units[type];
     const auto add = [&](std::string value) { lines.push_back({std::move(value), UiSkin::kSand}); };
     appendWeaponStats(lines, templates, unit.primaryWeapon, unit.secondaryWeapon);
+    if (!specialBuildUnit(unit.specialBehavior)) appendCounterStats(lines, world, unit.primaryWeapon);
     if (includeMaxHp) add(trf("Max HP: %u", unit.hitPoints));
     add(trf("Sight: %d tiles", int(unit.sightRadius)));
 }
