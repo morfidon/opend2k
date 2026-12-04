@@ -251,7 +251,8 @@ private:
     int toggleAnimId_ = -1;
     Uint64 toggleAnimMs_ = 0;
     bool toggleAnimToOn_ = false;
-    int listGlideId_ = -1;
+    const void* listGlideKey_ = nullptr;
+    int listGlideCount_ = -1;
     float listGlideRow_ = -1.0f;
     Uint64 listGlideMs_ = 0;
 };

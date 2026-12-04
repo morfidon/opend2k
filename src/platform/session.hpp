@@ -355,7 +355,8 @@ private:
     void drawIdleHarvesterBadge(const game::World& world);
     void drawSpecialStatusPill(const game::World& world);
     void drawIdleArmyBadge(const game::World& world);
-    void drawAlertLog();                 // alert history rows at the battlefield's right edge
+    void drawAlertLog();
+    void drawToast();                 // alert history rows at the battlefield's right edge
     int alertRowAt(float x, float y) const;  // the row under a point, or -1
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
@@ -787,7 +788,7 @@ private:
     };
     int bannerTrackSide_ = -1;
     std::array<std::uint8_t, formats::kMaxBuildingTypes> lastUpgrades_{};
-    std::array<int, formats::kMaxBuildingTypes> lastPrimaryByGroup_{};
+    std::array<int, 11> lastPrimaryBySlot_{};
     std::vector<BuildingBanner> buildingBanners_;
     struct WormSeismic {
         float wx = 0.0f, wy = 0.0f;

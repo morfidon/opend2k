@@ -1,5 +1,6 @@
 #include "platform/session.hpp"
 
+#include "render/cloak.hpp"
 #include "render/side_colour.hpp"
 #include "platform/audio.hpp"
 #include "platform/cheat_menu.hpp"
@@ -379,7 +380,7 @@ void Session::resetPresentationTrackers() {
     sellPopups_.clear();
     bannerTrackSide_ = -1;
     lastUpgrades_.fill(0);
-    lastPrimaryByGroup_.fill(-1);
+    lastPrimaryBySlot_.fill(-1);
     buildingBanners_.clear();
     wormSeismics_.clear();
     factoryTrackSide_ = -1;
@@ -5263,19 +5264,25 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             skin_->label(mark, badge.x + (bw - tw) * 0.5f, badge.y, render::Colour{255, 210, 120, 255}, ts, true);
         }
 
-        // Critical Construction Yard alert (< 35% HP): pulsing crimson-amber corner brackets around the yard.
+        // Critical Construction Yard alert (< 35% HP): pulsing crimson-amber corner brackets around all 4 yard corners.
         if (bt.specialBehavior == game::building_behaviour::kConstructionYard && bt.hitPoints > 0 && b.health > 0 &&
             std::int64_t(b.health) * 100 < std::int64_t(bt.hitPoints) * 35) {
             const float critP = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.014f);
             const float bw = std::max(32.0f, float(bt.artWidth));
             const float bh = std::max(32.0f, float(bt.artHeight));
-            float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
-            if (projectWorld(b.tileX * 32.0f, b.tileY * 32.0f, x0, y0) &&
-                projectWorld(b.tileX * 32.0f + bw, b.tileY * 32.0f + bh, x1, y1)) {
-                const float minX = std::min(x0, x1) - skin_->px(3.0f * critP);
-                const float maxX = std::max(x0, x1) + skin_->px(3.0f * critP);
-                const float minY = std::min(y0, y1) - skin_->px(3.0f * critP);
-                const float maxY = std::max(y0, y1) + skin_->px(3.0f * critP);
+            const float wx0 = b.tileX * 32.0f, wy0 = b.tileY * 32.0f;
+            const SDL_FPoint corners[4] = {{wx0, wy0}, {wx0 + bw, wy0}, {wx0 + bw, wy0 + bh}, {wx0, wy0 + bh}};
+            float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+            bool allOk = true;
+            for (const auto& pt : corners) {
+                float px = 0.0f, py = 0.0f;
+                if (!projectWorld(pt.x, pt.y, px, py)) { allOk = false; break; }
+                minX = std::min(minX, px); maxX = std::max(maxX, px);
+                minY = std::min(minY, py); maxY = std::max(maxY, py);
+            }
+            if (allOk && maxX > minX && maxY > minY) {
+                minX -= skin_->px(3.0f * critP); maxX += skin_->px(3.0f * critP);
+                minY -= skin_->px(3.0f * critP); maxY += skin_->px(3.0f * critP);
                 const float arm = std::clamp((maxX - minX) * 0.24f, skin_->px(6.0f), skin_->px(18.0f));
                 const float thick = std::max(2.0f, skin_->px(2.0f));
                 const render::Colour col{255, Uint8(64 + 76 * critP), 48, Uint8(std::clamp(int(145.0f + 110.0f * critP), 0, 255))};
@@ -5290,8 +5297,9 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             }
         }
 
-        // Starport approach beacons: 4 sequentially pulsing amber landing lights while a frigate is inbound.
-        if (bt.specialBehavior == game::building_behaviour::kStarport && world.starportBusy(playerSide_)) {
+        // Starport approach beacons: light only the primary starport receiving the inbound frigate.
+        if (bt.specialBehavior == game::building_behaviour::kStarport && world.starportBusy(playerSide_) &&
+            i == me.primaryBuilding[7]) {
             const Uint64 spNow = SDL_GetTicks();
             const float bw = std::max(32.0f, float(bt.artWidth));
             const float bh = std::max(32.0f, float(bt.artHeight));
@@ -5476,13 +5484,7 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         bannerTrackSide_ = playerSide_;
         lastUpgrades_.fill(0);
         for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) lastUpgrades_[g] = me.upgrades[g];
-        lastPrimaryByGroup_.fill(-1);
-        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
-            const auto& b = me.buildings[std::size_t(i)];
-            if (!b.alive || !(b.flags & 0x80) || !world.canSetPrimary(b)) continue;
-            const int g = T.buildings[b.type].buildingGroup;
-            if (g >= 0 && g < int(lastPrimaryByGroup_.size())) lastPrimaryByGroup_[std::size_t(g)] = i;
-        }
+        lastPrimaryBySlot_ = me.primaryBuilding;
         buildingBanners_.clear();
     } else {
         for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) {
@@ -5501,18 +5503,11 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             }
             lastUpgrades_[g] = me.upgrades[g];
         }
-        std::array<int, formats::kMaxBuildingTypes> curPrimary{};
-        curPrimary.fill(-1);
-        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
-            const auto& b = me.buildings[std::size_t(i)];
-            if (!b.alive || !(b.flags & 0x80) || !world.canSetPrimary(b)) continue;
-            const int g = T.buildings[b.type].buildingGroup;
-            if (g >= 0 && g < int(curPrimary.size())) curPrimary[std::size_t(g)] = i;
-        }
-        for (std::size_t g = 0; g < curPrimary.size(); ++g) {
-            const int prevIdx = lastPrimaryByGroup_[g];
-            const int curIdx = curPrimary[g];
-            if (curIdx >= 0 && prevIdx >= 0 && curIdx != prevIdx) {
+        for (std::size_t slot = 0; slot < me.primaryBuilding.size(); ++slot) {
+            const int prevIdx = lastPrimaryBySlot_[slot];
+            const int curIdx = me.primaryBuilding[slot];
+            if (curIdx >= 0 && curIdx < int(me.buildings.size()) && me.buildings[std::size_t(curIdx)].alive &&
+                prevIdx >= 0 && curIdx != prevIdx) {
                 const auto& b = me.buildings[std::size_t(curIdx)];
                 const auto& bt = T.buildings[b.type];
                 const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
@@ -5520,7 +5515,7 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                 if (buildingBanners_.size() >= 8) buildingBanners_.erase(buildingBanners_.begin());
                 buildingBanners_.push_back({cx, cy, render::tr("PRIMARY"), true, banNow});
             }
-            lastPrimaryByGroup_[g] = curIdx;
+            lastPrimaryBySlot_[slot] = curIdx;
         }
     }
     if (!buildingBanners_.empty()) {
@@ -5567,27 +5562,34 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         }
     }
 
-    // Devastator self-destruct countdown: accelerating crimson world-space blast-radius ring (~3 tiles).
+    // Devastator self-destruct countdown: accelerating crimson world-space blast-radius ring derived from warhead rules.
     {
-        const Uint64 dNow = SDL_GetTicks();
         const float maxDelay = std::max(1.0f, float(world.rules().vars ? world.rules().vars->devastatorExplodeDelay : 40));
+        float blastRadius = 96.0f;
+        const int selfDestructWeapon = static_cast<std::uint8_t>(T.groupIds[51]);
+        if (world.rules().armour && selfDestructWeapon < formats::kMaxWeapons) {
+            const int wh = T.weapons[selfDestructWeapon].warhead;
+            if (wh >= 0 && wh < formats::kOrigWarheads && world.rules().armour->warheads[wh].radius > 0)
+                blastRadius = float(world.rules().armour->warheads[wh].radius);
+        }
         SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
         for (int si = 0; si < int(world.sides().size()); ++si) {
             const auto& sd = world.sides()[std::size_t(si)];
             for (int ui = sd.firstUnit; ui >= 0; ui = sd.nextObject(ui)) {
                 const auto& u = sd.units[std::size_t(ui)];
                 if (!u.alive || u.state != game::UnitState::Selfdestruct || (u.flags & game::unit_flags::kExcluded)) continue;
-                if (si != playerSide_ && (u.flags & game::unit_flags::kCloaked) && world.diplomacy(playerSide_, si) != 0) continue;
+                if (render::cloakedFrom(u, world.viewSide())) continue;
                 const float wx = float(game::fixToPixel(u.posX)), wy = float(game::fixToPixel(u.posY));
                 const int tx = int(wx) >> 5, ty = int(wy) >> 5;
                 if (!world.inBounds(tx, ty) || world.outsideSight(tx, ty) ||
                     (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))
                     continue;
                 const float prog = std::clamp(1.0f - float(u.byte29) / maxDelay, 0.0f, 1.0f);
-                const float freq = 0.01f + 0.028f * prog;
-                const float dp = 0.5f + 0.5f * std::sin(float(dNow) * freq);
-                const float outerRad = 96.0f * (0.95f + 0.06f * dp);
-                const float innerRad = 96.0f * std::max(0.15f, 1.0f - prog);
+                // Continuous accelerating pulse phase derived solely from countdown progress (uptime-independent).
+                const float phase = (4.0f * prog + 12.0f * prog * prog) * 6.2831853f;
+                const float dp = 0.5f + 0.5f * std::sin(phase);
+                const float outerRad = blastRadius * (0.95f + 0.06f * dp);
+                const float innerRad = blastRadius * std::max(0.15f, 1.0f - prog);
                 auto drawGroundCircle = [&](float rad, render::Colour col) {
                     constexpr int kSeg = 32;
                     SDL_FPoint pts[kSeg + 1];
@@ -6022,6 +6024,34 @@ void Session::drawAlertLog() {
         ++alertRowN_;
         y += rowH + gap;
     }
+}
+
+void Session::drawToast() {
+    if (classicUi() || !skin_ || toastText_.empty()) return;
+    const Uint64 nowMs = SDL_GetTicks();
+    if (nowMs < toastSinceMs_ || nowMs >= toastUntilMs_) {
+        toastText_.clear();
+        return;
+    }
+    const float inT = std::clamp(float(nowMs - toastSinceMs_) / 120.0f, 0.0f, 1.0f);
+    const float outT = std::clamp(float(toastUntilMs_ - nowMs) / 300.0f, 0.0f, 1.0f);
+    const float a = std::min(inT, outT);
+    const float ts = skin_->ts() * 1.05f;
+    const float tw = skin_->textW(toastText_, ts, true), th = skin_->textH(ts);
+    const float padX = skin_->px(10.0f), padY = skin_->px(4.0f);
+    const float yBase = (phone_ && hud_ ? hud_->barBottom() : (command_ ? command_->topBarH() : 0.0f)) + skin_->px(10.0f);
+    const float slide = (1.0f - inT) * skin_->px(6.0f);
+    const float cx = phone_ ? (safe_.x + safe_.w * 0.5f) : (float(viewW_) * 0.5f);
+    const SDL_FRect box{std::round(cx - (tw + 2 * padX) * 0.5f), std::round(yBase - slide),
+                        std::round(tw + 2 * padX), std::round(th + 2 * padY)};
+    skin_->fill(box, render::Colour{24, 17, 11, Uint8(std::clamp(int(a * 225.0f), 0, 225))});
+    const render::Colour ac = skin_->accent();
+    skin_->fill({box.x, box.y, box.w, std::max(2.0f, skin_->px(2.0f))},
+                render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 245.0f), 0, 245))});
+    skin_->outline(box, render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 220.0f), 0, 220))},
+                   std::max(1.0f, skin_->px(1.0f)));
+    skin_->label(toastText_, box.x + padX, box.y + padY,
+                 render::Colour{255, 232, 175, Uint8(std::clamp(int(a * 255.0f), 0, 255))}, ts, true);
 }
 
 // Build plans (not original; game/build_plans.cpp): the player's planned buildings as pale blue
@@ -7113,6 +7143,7 @@ void Session::renderFrame(Ui& ui) {
     render::setUiLanguage(settings_.languageText.empty() ? settings_.language : settings_.languageText);
     if (phone_) {
         renderPhoneUi(world);
+        drawToast();
         if (tacticalPaused_ && !paused_)
             drawTacticalPauseMark(safe_.x + safe_.w / 2, hud_->barBottom() + 8 * ppp_, skin_->ts());
         if (paused_) drawPauseMenu(ui);
@@ -7209,31 +7240,7 @@ void Session::renderFrame(Ui& ui) {
     drawSpecialStatusPill(world);
     drawIdleArmyBadge(world);
     drawAlertLog();
-    if (!classic && skin_ && !toastText_.empty()) {
-        const Uint64 nowMs = SDL_GetTicks();
-        if (nowMs >= toastSinceMs_ && nowMs < toastUntilMs_) {
-            const float inT = std::clamp(float(nowMs - toastSinceMs_) / 120.0f, 0.0f, 1.0f);
-            const float outT = std::clamp(float(toastUntilMs_ - nowMs) / 300.0f, 0.0f, 1.0f);
-            const float a = std::min(inT, outT);
-            const float ts = skin_->ts() * 1.05f;
-            const float tw = skin_->textW(toastText_, ts, true), th = skin_->textH(ts);
-            const float padX = skin_->px(10.0f), padY = skin_->px(4.0f);
-            const float yBase = (phone_ && hud_ ? hud_->barBottom() : command_->topBarH()) + skin_->px(10.0f);
-            const float slide = (1.0f - inT) * skin_->px(6.0f);
-            const SDL_FRect box{std::round((float(viewW_) - (tw + 2 * padX)) * 0.5f), std::round(yBase - slide),
-                                std::round(tw + 2 * padX), std::round(th + 2 * padY)};
-            skin_->fill(box, render::Colour{24, 17, 11, Uint8(std::clamp(int(a * 225.0f), 0, 225))});
-            const render::Colour ac = skin_->accent();
-            skin_->fill({box.x, box.y, box.w, std::max(2.0f, skin_->px(2.0f))},
-                        render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 245.0f), 0, 245))});
-            skin_->outline(box, render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 220.0f), 0, 220))},
-                           std::max(1.0f, skin_->px(1.0f)));
-            skin_->label(toastText_, box.x + padX, box.y + padY,
-                         render::Colour{255, 232, 175, Uint8(std::clamp(int(a * 255.0f), 0, 255))}, ts, true);
-        } else {
-            toastText_.clear();
-        }
-    }
+    drawToast();
     command_->drawTopBar(world, playerSide_, mouseX_, mouseY_);
     if (tacticalPaused_ && !paused_) {  // below the classic view's caption
         drawTacticalPauseMark(viewW_ / 2.0f, command_->topBarH() + skin_->px(peek ? 26 : 8), skin_->ts());

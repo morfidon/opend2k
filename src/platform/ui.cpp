@@ -798,12 +798,15 @@ int Ui::list(const SDL_FRect& r, const std::vector<ListRow>& rows, int& selected
     const SDL_Rect clip{int(r.x), int(r.y), int(r.w), int(r.h)};
     SDL_SetRenderClipRect(r_, &clip);
     const float sbW = maxScroll > 0 ? 6 * bodyScale : 0;
-    // Smooth selection bar glide between rows in the active list.
+    // Smooth selection bar glide between rows, keyed by logical list identity (&selected) and row count.
     float glideRow = float(selected);
     if (selected >= 0 && selected < n) {
         const Uint64 nowMs = SDL_GetTicks();
-        if (listGlideId_ != id || listGlideRow_ < 0.0f || nowMs < listGlideMs_ || nowMs - listGlideMs_ > 250) {
-            listGlideId_ = id;
+        const void* key = &selected;
+        if (listGlideKey_ != key || listGlideCount_ != n || listGlideRow_ < 0.0f ||
+            nowMs < listGlideMs_ || nowMs - listGlideMs_ > 250) {
+            listGlideKey_ = key;
+            listGlideCount_ = n;
             listGlideRow_ = float(selected);
         } else {
             const float dt = std::clamp(float(nowMs - listGlideMs_) * 0.001f, 0.0f, 0.05f);
