@@ -6841,13 +6841,80 @@ void Session::drawEndPrompt(Ui& ui) {
         return;
     }
     ui.textScale = Ui::labelScaleFor(outW_, outH_);
-    const std::string msg = render::tr("Click or press Enter to return to the menu");
     const float s = ui.textScale;
-    const float w = ui.textWidth(msg, s) + 40, h = ui.textHeight(s) + 18;
-    const SDL_FRect box{viewW_ / 2.0f - w / 2, viewH_ / 3.0f + 31 * 3 + 30, w, h};
-    ui.panel(box);
-    const float pulse = 0.65f + 0.35f * std::sin(now / 300.0f);
-    ui.text(msg, box.x + w / 2, box.y + 9, Colour{255, 226, 170, static_cast<unsigned char>(255 * pulse)}, s, Align::Centre);
+    const std::string msg = render::tr("Click or press Enter to return to the menu");
+    const float promptW = ui.textWidth(msg, s) + 40;
+    const float promptH = ui.textHeight(s) + 18;
+    const float elapsed = float(now - endSeenAt_ - 1500);
+    const float cardIn = std::clamp(elapsed / 220.0f, 0.0f, 1.0f);
+    const float cardEase = 1.0f - (1.0f - cardIn) * (1.0f - cardIn);
+    const float slideY = (1.0f - cardEase) * 12.0f * ppp_;
+
+    if (!classicUi() && world_ && playerSide_ >= 0 && playerSide_ < game::kMaxSides) {
+        const game::ScoreInput sc = scoreInput();
+        const auto& mine = sc.sides[std::size_t(playerSide_)];
+        int enemyUnitsKilled = 0, enemyBldKilled = 0, enemySpice = 0;
+        for (int i = 0; i < game::kMaxSides; ++i) {
+            if (i == playerSide_ || !sc.sides[std::size_t(i)].participates) continue;
+            enemyUnitsKilled += sc.sides[std::size_t(i)].unitsKilled;
+            enemyBldKilled += sc.sides[std::size_t(i)].buildingsKilled;
+            enemySpice += sc.sides[std::size_t(i)].spiceHarvested;
+        }
+        struct StatRow {
+            const char* label;
+            int myVal;
+            int otherVal;
+            Colour barCol;
+        };
+        const StatRow rows[4] = {
+            {"Spice harvested", mine.spiceHarvested, enemySpice, Colour{240, 185, 72, 255}},
+            {"Units destroyed", mine.unitsKilled, enemyUnitsKilled, Colour{110, 225, 130, 255}},
+            {"Buildings destroyed", mine.buildingsKilled, enemyBldKilled, Colour{100, 195, 245, 255}},
+            {"Units lost", mine.unitsLost, mine.unitsKilled, Colour{235, 105, 85, 255}},
+        };
+        const float pad = std::round(14.0f * ppp_);
+        const float rowH = std::round(ui.textHeight(s) + 14.0f * ppp_);
+        const float cardW = std::min(float(viewW_) - 24.0f * ppp_, std::max(promptW, 380.0f * ppp_));
+        const float cardH = pad * 2.0f + 4.0f * rowH + promptH + 10.0f * ppp_;
+        const float topY = std::min(viewH_ / 3.0f + 31 * 3 + 16.0f * ppp_,
+                                    std::max(pad, float(viewH_) - cardH - pad));
+        const SDL_FRect card{std::round(viewW_ / 2.0f - cardW / 2.0f), std::round(topY + slideY), cardW, cardH};
+        ui.panel(card);
+        const Colour ac = skin_ ? skin_->accent() : Colour{220, 175, 85, 255};
+        ui.fill({card.x, card.y, card.w, std::max(2.0f, 2.0f * ppp_)},
+                Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(cardEase * 235.0f), 0, 235))});
+        float ry = card.y + pad;
+        for (int i = 0; i < 4; ++i) {
+            const float rowStart = float(i) * 140.0f;
+            const float rt = std::clamp((elapsed - rowStart) / 520.0f, 0.0f, 1.0f);
+            const float rease = 1.0f - (1.0f - rt) * (1.0f - rt) * (1.0f - rt);
+            const float rowAlpha = std::clamp((elapsed - rowStart) / 180.0f, 0.0f, 1.0f);
+            const Uint8 a = Uint8(std::clamp(int(rowAlpha * 255.0f), 0, 255));
+            const int shownVal = int(std::lround(double(rows[i].myVal) * double(rease)));
+            const std::string valStr = std::to_string(shownVal);
+            ui.text(render::tr(rows[i].label), card.x + pad, ry, Colour{230, 215, 185, a}, s * 0.92f, Align::Left);
+            ui.text(valStr, card.x + card.w - pad, ry, Colour{255, 232, 165, a}, s * 0.95f, Align::Right);
+            const float barY = ry + ui.textHeight(s * 0.95f) + 3.0f * ppp_;
+            const float barW = card.w - 2.0f * pad;
+            const float barH = std::max(3.0f, 4.0f * ppp_);
+            const int denom = std::max(1, std::max(rows[i].myVal, rows[i].otherVal));
+            const float frac = std::clamp(float(rows[i].myVal) / float(denom), 0.0f, 1.0f) * rease;
+            ui.fill({card.x + pad, barY, barW, barH}, Colour{18, 14, 10, Uint8(std::clamp(int(rowAlpha * 200.0f), 0, 200))});
+            if (frac > 0.002f) {
+                ui.fill({card.x + pad, barY, std::round(barW * frac), barH},
+                        Colour{rows[i].barCol.r, rows[i].barCol.g, rows[i].barCol.b, a});
+            }
+            ry += rowH;
+        }
+        const float pulse = 0.65f + 0.35f * std::sin(now / 300.0f);
+        ui.text(msg, card.x + card.w / 2.0f, card.y + card.h - pad - ui.textHeight(s),
+                Colour{255, 226, 170, static_cast<unsigned char>(255 * pulse * cardEase)}, s, Align::Centre);
+    } else {
+        const SDL_FRect box{viewW_ / 2.0f - promptW / 2, viewH_ / 3.0f + 31 * 3 + 30 + slideY, promptW, promptH};
+        ui.panel(box);
+        const float pulse = 0.65f + 0.35f * std::sin(now / 300.0f);
+        ui.text(msg, box.x + promptW / 2, box.y + 9, Colour{255, 226, 170, static_cast<unsigned char>(255 * pulse)}, s, Align::Centre);
+    }
     if (ui.clicked() || ui.takeActivate() || ui.takeBack()) result_ = SessionResult::QuitToMenu;
 }
 

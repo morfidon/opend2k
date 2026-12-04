@@ -382,6 +382,8 @@ private:
     int previewFor_ = -1;
 
     MenuPage page_ = MenuPage::Main;
+    MenuPage lastDrawnPage_ = MenuPage::Main;
+    Uint64 pageTransitionMs_ = 0;
     Stage st_;
     float ts_ = 1;  // text scale
     int house_ = 0;

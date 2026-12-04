@@ -617,6 +617,10 @@ MenuResult Menu::frame() {
     Ui::ModernScope modern(ui_, page_ != MenuPage::Original && page_ != MenuPage::Campaign);
     const bool modal = !notice_.empty();  // the page below a notice gets no input
     if (modal) ui_.holdInput();
+    if (page_ != lastDrawnPage_) {
+        lastDrawnPage_ = page_;
+        pageTransitionMs_ = SDL_GetTicks();
+    }
     switch (page_) {
     case MenuPage::Original: res = pageOriginal(); break;
     case MenuPage::Main: res = pageMain(); break;
@@ -641,6 +645,20 @@ MenuResult Menu::frame() {
     case MenuPage::MpResult: res = pageMpResult(); break;
     }
     pollNet(res);
+    // Smooth 160 ms fade-in veil + top gold sweep when switching between modern menu pages.
+    if (page_ != MenuPage::Original && page_ != MenuPage::Campaign && pageTransitionMs_ > 0) {
+        const Uint64 now = SDL_GetTicks();
+        if (now >= pageTransitionMs_ && now - pageTransitionMs_ < 160) {
+            const float u = float(now - pageTransitionMs_) / 160.0f;
+            const float inv = (1.0f - u) * (1.0f - u);
+            int mw = 0, mh = 0;
+            d2k::platform::currentRenderOutputSize(r_, &mw, &mh);
+            ui_.fill({0, 0, float(mw), float(mh)}, Colour{8, 6, 4, Uint8(std::clamp(int(inv * 145.0f), 0, 145))});
+            const float sweepW = float(mw) * (0.25f + 0.75f * u);
+            ui_.fill({std::round((float(mw) - sweepW) * 0.5f), 0.0f, std::round(sweepW), 2.0f},
+                     Colour{245, 200, 105, Uint8(std::clamp(int(inv * 220.0f), 0, 220))});
+        }
+    }
     if (modal) ui_.restoreInput();
     drawNotice();
     ui_.endFrame();
@@ -664,8 +682,12 @@ void Menu::drawNotice() {
     const float textW = bw - 2 * pad;
     const float textH = ui_.wrapped(notice_, {0, 0, textW, 10000}, theme::kText, ts, 0, false);
     const float btnH = 24 * s, bh = pad + textH + pad + btnH + pad;
-    const SDL_FRect box{std::round((w - bw) / 2), std::round((h - bh) / 2), bw, bh};
-    ui_.fill({0, 0, float(w), float(h)}, Colour{0, 0, 0, 120});
+    const Uint64 now = SDL_GetTicks();
+    const float inT = std::clamp(float(now >= noticeSince_ ? now - noticeSince_ : 0) / 160.0f, 0.0f, 1.0f);
+    const float ease = 1.0f - (1.0f - inT) * (1.0f - inT);
+    const float slideY = (1.0f - ease) * 10.0f * s;
+    const SDL_FRect box{std::round((w - bw) / 2), std::round((h - bh) / 2 + slideY), bw, bh};
+    ui_.fill({0, 0, float(w), float(h)}, Colour{0, 0, 0, Uint8(std::clamp(int(120.0f * ease), 0, 120))});
     ui_.panel(box);
     ui_.outline(box, theme::kBad, 1);
     ui_.wrapped(notice_, {box.x + pad, box.y + pad, textW, textH + 4}, theme::kText, ts);
