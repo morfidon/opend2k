@@ -46,17 +46,20 @@ int ServerCore::roomMembers(const std::string& code) const {
     return it == rooms_.end() ? 0 : static_cast<int>(it->second.members.size());
 }
 
-ServerCore::Member* ServerCore::findMember(const Endpoint& from, Room** room) {
-    const auto it = clients_.find(from.key());
-    if (it == clients_.end()) return nullptr;
-    const auto r = rooms_.find(it->second.code);
-    if (r == rooms_.end()) return nullptr;
-    for (Member& m : r->second.members)
-        if (m.id == it->second.id) {
-            if (room) *room = &r->second;
+ServerCore::Member* ServerCore::findMember(const ClientRef& ref, Room** room) {
+    if (!ref.room) return nullptr;
+    for (Member& m : ref.room->members)
+        if (m.id == ref.id) {
+            if (room) *room = ref.room;
             return &m;
         }
     return nullptr;
+}
+
+ServerCore::Member* ServerCore::findMember(const Endpoint& from, Room** room) {
+    const auto it = clients_.find(from.key());
+    if (it == clients_.end()) return nullptr;
+    return findMember(it->second, room);
 }
 
 void ServerCore::handle(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t now, std::vector<Outgoing>& out) {
@@ -70,8 +73,9 @@ void ServerCore::handle(const Endpoint& from, std::span<const std::uint8_t> d, s
     IpState& ip = ips_[from.ip];
     ip.lastSeen = now;
     // Relay traffic of known members has its own per-member limits; everything else pays the per-IP budget.
-    const bool member = clients_.count(from.key()) != 0;
-    if (!(*type == RvType::RelaySend && member) && !ip.control.take(1, cfg_.controlPerS, cfg_.controlBurst, now)) {
+    const auto clientIt = clients_.find(from.key());
+    const ClientRef* knownClient = clientIt != clients_.end() ? &clientIt->second : nullptr;
+    if (!(*type == RvType::RelaySend && knownClient != nullptr) && !ip.control.take(1, cfg_.controlPerS, cfg_.controlBurst, now)) {
         ++counters_.rateLimited;
         return;
     }
@@ -81,7 +85,7 @@ void ServerCore::handle(const Endpoint& from, std::span<const std::uint8_t> d, s
         case RvType::Join: onJoin(from, d, now, out); break;
         case RvType::Leave: onLeave(from, d); break;
         case RvType::List: onList(from, d, out); break;
-        case RvType::RelaySend: onRelay(from, d, now, out); break;
+        case RvType::RelaySend: onRelay(from, d, now, out, knownClient); break;
         case RvType::Status: out.push_back({from, encodeStatusReply(statusText(now))}); break;
         default: break;  // server -> client types, punches: not for us
         }
@@ -120,6 +124,7 @@ void ServerCore::onHostRegister(const Endpoint& from, std::span<const std::uint8
     if (Member* mem = findMember(from, &room)) {
         if (mem->key != m.key) return;  // someone else's address (or a stale client): ignored until it expires
         if (mem->id == 0) {             // the host's refresh / update
+            if (room->flags != m.flags) publicListDirty_ = true;
             room->flags = m.flags;
             room->passwordHash = (m.flags & kRoomPassword) ? m.passwordHash : 0;
             room->mode = m.mode;
@@ -176,13 +181,15 @@ void ServerCore::onHostRegister(const Endpoint& from, std::span<const std::uint8
     host.lastHeard = now;
     r.members.push_back(host);
     const std::string code = r.code;
-    rooms_.emplace(code, std::move(r));
-    clients_[from.key()] = {code, 0};
+    auto [roomIt, inserted] = rooms_.emplace(code, std::move(r));
+    (void)inserted;
+    Room& made = roomIt->second;
+    clients_[from.key()] = {&made, 0};
+    publicListDirty_ = true;
     ++ip.rooms;
     ++ip.clients;
     ++counters_.roomsCreated;
-    noteStart(rooms_[code], now);
-    const Room& made = rooms_[code];
+    noteStart(made, now);
     if (cfg_.verbose)
         say("room " + code + " opened (" + ((made.flags & kRoomPublic) ? "public" : "private") + ((made.flags & kRoomPassword) ? ", password" : "") +
                 "); rooms " + std::to_string(rooms_.size()),
@@ -238,7 +245,7 @@ void ServerCore::onJoin(const Endpoint& from, std::span<const std::uint8_t> d, s
     mem.key = m.key;
     mem.lastHeard = now;
     r.members.push_back(mem);
-    clients_[from.key()] = {code, mem.id};
+    clients_[from.key()] = {&r, mem.id};
     ++ip.clients;
     ++counters_.joins;
     if (cfg_.verbose) say("room " + code + ": player " + std::to_string(mem.id) + " joined (" + std::to_string(r.members.size()) + " in)", &from);
@@ -258,10 +265,15 @@ void ServerCore::onLeave(const Endpoint& from, std::span<const std::uint8_t> d) 
 
 void ServerCore::onList(const Endpoint& from, std::span<const std::uint8_t> d, std::vector<Outgoing>& out) {
     const ListMsg m = decodeList(d);
-    std::vector<const Room*> listed;
-    for (const auto& [code, r] : rooms_)
-        if ((r.flags & kRoomPublic) && (r.flags & kRoomOpen)) listed.push_back(&r);
-    std::sort(listed.begin(), listed.end(), [](const Room* a, const Room* b) { return a->created > b->created; });  // newest first
+    if (publicListDirty_) {
+        publicListCache_.clear();
+        for (const auto& [code, r] : rooms_)
+            if ((r.flags & kRoomPublic) && (r.flags & kRoomOpen)) publicListCache_.push_back(&r);
+        std::sort(publicListCache_.begin(), publicListCache_.end(),
+                  [](const Room* a, const Room* b) { return a->created > b->created; });  // newest first
+        publicListDirty_ = false;
+    }
+    const auto& listed = publicListCache_;
     ListReplyMsg reply;
     reply.region = cfg_.region;
     reply.total = static_cast<std::uint16_t>(std::min<std::size_t>(listed.size(), 65535));
@@ -283,11 +295,12 @@ void ServerCore::onList(const Endpoint& from, std::span<const std::uint8_t> d, s
     out.push_back({from, encode(reply)});
 }
 
-void ServerCore::onRelay(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t now, std::vector<Outgoing>& out) {
+void ServerCore::onRelay(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t now, std::vector<Outgoing>& out,
+                         const ClientRef* knownClient) {
     std::size_t at = 0;
     const RelaySendHeader h = decodeRelaySend(d, at);
     Room* room = nullptr;
-    Member* mem = findMember(from, &room);
+    Member* mem = knownClient ? findMember(*knownClient, &room) : findMember(from, &room);
     if (!mem || mem->key != h.key || h.to == mem->id) return;
     const std::size_t size = d.size() - at;
     Member* to = nullptr;
@@ -369,6 +382,7 @@ void ServerCore::closeRoom(const std::string& code, const char* why) {
         }
     }
     rooms_.erase(it);
+    publicListDirty_ = true;
     if (cfg_.verbose) say("room " + code + " " + why + "; rooms " + std::to_string(rooms_.size()));
 }
 

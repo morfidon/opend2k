@@ -90,7 +90,7 @@ private:
         std::vector<std::uint8_t> houses;
     };
     struct ClientRef {
-        std::string code;
+        Room* room = nullptr;
         std::uint8_t id = 0;
     };
     struct IpState {
@@ -103,8 +103,10 @@ private:
     void onJoin(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t now, std::vector<Outgoing>& out);
     void onLeave(const Endpoint& from, std::span<const std::uint8_t> d);
     void onList(const Endpoint& from, std::span<const std::uint8_t> d, std::vector<Outgoing>& out);
-    void onRelay(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t now, std::vector<Outgoing>& out);
+    void onRelay(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t now, std::vector<Outgoing>& out,
+                 const ClientRef* knownClient = nullptr);
     Member* findMember(const Endpoint& from, Room** room);
+    Member* findMember(const ClientRef& ref, Room** room);
     void removeMember(Room& r, std::uint8_t id, const char* why);
     void closeRoom(const std::string& code, const char* why);
     // The host leaves: a room still in the lobby closes; a started game with other players goes on without it.
@@ -121,6 +123,8 @@ private:
     std::uint64_t started_ = 0, lastNow_ = 0;  // lastNow_: the newest clock value seen (closeRoom has no clock argument)
     bool startedSet_ = false;
     std::map<std::string, Room> rooms_;
+    mutable std::vector<const Room*> publicListCache_;
+    mutable bool publicListDirty_ = true;
     std::unordered_map<std::uint64_t, ClientRef> clients_;  // Endpoint::key() -> room + member
     std::unordered_map<std::uint32_t, IpState> ips_;
     Bucket relayTotal_;
