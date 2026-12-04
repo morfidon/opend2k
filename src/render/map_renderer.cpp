@@ -2552,7 +2552,8 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
                 const float cx = std::round(bx * zoom - ox);
                 const float cy = std::round(by * zoom - oy);
                 const float h = std::round(half * zoom);
-                drawGroupBadge(r_, groupFont, grp, cx - h - std::round(2 * z), cy - h - std::round(5 * z) + std::round(1.5f * z), z);
+                const float gf = grp == flashGroup ? flashGroupStrength : 0.0f;
+                drawGroupBadge(r_, groupFont, grp, cx - h - std::round(2 * z), cy - h - std::round(5 * z) + std::round(1.5f * z), z, gf);
             }
         if (!all) continue;
         for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {

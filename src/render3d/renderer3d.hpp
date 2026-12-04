@@ -253,6 +253,8 @@ public:
         int groupNumbers = 0;  // Settings::groupNumbers: 0 off, 1 selected units, 2 always (own units)
         render::TtfFont* groupFont = nullptr;  // the badges' font (UiSkin's Play bold)
         const render::ControlGroups* groups = nullptr;  // the local player's control groups (nullptr = Unit::groupId)
+        int flashGroup = -1;
+        float flashGroupStrength = 0.0f;
         // Settings::infantryScale (ROADMAP 0.0.4 "Infantry size"; render only): infantry billboards, their shadows,
         // selection rings, health bars and the radius picking this much bigger, about the feet (the infantry
         // models: ModelRenderer::setInfantryScale).

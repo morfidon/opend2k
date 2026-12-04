@@ -629,6 +629,8 @@ private:
     game::GameEnd myEndState() const;
     void cycleViewSide();  // F9 (multiplayer, all human sides local): show the next human side
     int placingType_ = -1;  // building type being placed (cursor footprint), -1 = none
+    int groupFlashGrp_ = -1;
+    Uint64 groupFlashMs_ = 0;
     struct PlacementFlash {
         int tx = 0, ty = 0;
         std::uint32_t mask = 0;

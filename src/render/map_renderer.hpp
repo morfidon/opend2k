@@ -97,6 +97,8 @@ public:
     // 2 every grouped unit; drawn with groupFont (the UI's Play font; nullptr = none).
     int groupNumbers = 0;
     TtfFont* groupFont = nullptr;
+    int flashGroup = -1;
+    float flashGroupStrength = 0.0f;
     // The local player's control groups (badges and the original group digit); nullptr = Unit::groupId.
     const ControlGroups* groups = nullptr;
     int groupOf(const game::Unit& u) const { return groups ? groups->groupOf(u) : u.groupId; }

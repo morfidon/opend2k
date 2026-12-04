@@ -2517,6 +2517,8 @@ void Session::drawControlGroups() {
 }
 
 void Session::controlGroup(int grp, bool assign) {
+    groupFlashGrp_ = grp;
+    groupFlashMs_ = SDL_GetTicks();
     if (assign) {
         groups_.assign(*world_, playerSide_, grp);
         return;
@@ -4593,6 +4595,14 @@ void Session::renderFrame(Ui& ui) {
         if (models3d_) models3d_->setInfantrySprites(o3.infantrySprites);  // (before the model pass and the picking)
         o3.groupFont = skin_ ? skin_->font(true) : nullptr;
         o3.groups = &groups_;
+        if (groupFlashGrp_ >= 1 && groupFlashGrp_ <= 10) {
+            const Uint64 nowMs = SDL_GetTicks();
+            const float elapsed = float(nowMs >= groupFlashMs_ ? nowMs - groupFlashMs_ : 0);
+            if (elapsed < 340.0f) {
+                o3.flashGroup = groupFlashGrp_;
+                o3.flashGroupStrength = 1.0f - elapsed / 340.0f;
+            }
+        }
         o3.designedTerrain = settings_.terrain3dDesigned();
         o3.faithfulTerrain = settings_.terrain3d == Settings::Terrain3D::Faithful;
         o3.shadowMap = settings_.shadows3d;
@@ -4820,6 +4830,16 @@ void Session::renderFrame(Ui& ui) {
         mapRenderer_->infantryScale = mapRenderer_->classicSelection ? 1.0f : infantryScaleDrawn();
         mapRenderer_->groupFont = skin_ ? skin_->font(true) : nullptr;
         mapRenderer_->groups = &groups_;
+        mapRenderer_->flashGroup = -1;
+        mapRenderer_->flashGroupStrength = 0.0f;
+        if (groupFlashGrp_ >= 1 && groupFlashGrp_ <= 10) {
+            const Uint64 nowMs = SDL_GetTicks();
+            const float elapsed = float(nowMs >= groupFlashMs_ ? nowMs - groupFlashMs_ : 0);
+            if (elapsed < 340.0f) {
+                mapRenderer_->flashGroup = groupFlashGrp_;
+                mapRenderer_->flashGroupStrength = 1.0f - elapsed / 340.0f;
+            }
+        }
         {
             render::FrameProbe::Scope ps("mapDraw");
             mapRenderer_->draw(world, g.scenario, cam, viewW, viewH);

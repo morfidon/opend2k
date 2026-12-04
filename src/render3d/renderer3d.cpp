@@ -4084,9 +4084,11 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
                 bar(sx, sy - lift - 3 * z, h * ppw, std::round(3 * z), uFrac, uTrail);
             }
             // Control-group badge left of the bar (render/group_badge.hpp).
-            if (badge)
+            if (badge) {
+                const float gf = grp == o.flashGroup ? o.flashGroupStrength : 0.0f;
                 render::drawGroupBadge(r_, o.groupFont, grp, std::round(sx - h * ppw) - std::round(2 * z),
-                                       std::round(sy - lift - 3 * z) + std::round(1.5f * z), z);
+                                       std::round(sy - lift - 3 * z) + std::round(1.5f * z), z, gf);
+            }
             if (u.selected && t.specialBehavior == 1 && u.side == o.playerSide) {  // harvester load
                 const int load = std::min<int>(u.byte29, 7);
                 const float gap = std::round(z), segW = (2 * h * ppw - 6 * gap) / 7.f;
