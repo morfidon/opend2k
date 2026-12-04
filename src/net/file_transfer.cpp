@@ -307,7 +307,8 @@ void ChunkSender::onAck(const XferAck& a, std::uint64_t now) {
         ++base_;
         progress = true;
     }
-    std::uint32_t maxNewSack = 0;
+    std::array<std::uint32_t, 256> newSacks{};
+    int nNewSacks = 0;
     for (int i = 0; i < 256; ++i) {
         if (!((a.bits[static_cast<std::size_t>(i >> 3)] >> (i & 7)) & 1)) continue;
         const std::uint32_t s = a.base + 1 + static_cast<std::uint32_t>(i);
@@ -315,13 +316,17 @@ void ChunkSender::onAck(const XferAck& a, std::uint64_t now) {
         if (it == flight_.end() || it->second.acked) continue;
         sample(it->second);
         it->second.acked = true;
-        if (s > maxNewSack) maxNewSack = s;
+        newSacks[static_cast<std::size_t>(nNewSacks++)] = s;
         progress = true;
     }
-    if (maxNewSack > 0) {
+    if (nNewSacks > 0) {
+        // Count every newly acknowledged higher sequence per gap (a single coalesced ACK can SACK 3+ chunks).
         for (auto& [seq, f] : flight_) {
-            if (seq >= maxNewSack) break;
-            if (!f.acked && f.sacksAfter < 255) ++f.sacksAfter;
+            if (seq >= newSacks[static_cast<std::size_t>(nNewSacks - 1)]) break;
+            if (f.acked) continue;
+            int higher = 0;
+            for (int k = nNewSacks - 1; k >= 0 && newSacks[static_cast<std::size_t>(k)] > seq; --k) ++higher;
+            f.sacksAfter = static_cast<std::uint8_t>(std::min<int>(255, int(f.sacksAfter) + higher));
         }
     }
     for (auto it = flight_.find(base_); it != flight_.end() && it->first == base_ && it->second.acked; it = flight_.find(base_)) {

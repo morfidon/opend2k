@@ -171,22 +171,15 @@ void World::revealCircleOf(int side, int x, int y, int radius) {
     const int n = 2 * r + 1;
     const bool fromFile = rules_.circles && rules_.circles->size() >= 680;
     const std::size_t base = circleOffset(r);
-    bool changed = false;
     for (int row = 0; row < n; ++row)
         for (int col = 0; col < n; ++col) {
             const std::uint8_t m = fromFile ? (*rules_.circles)[base + static_cast<std::size_t>(row) * n + col]
                                             : builtinMask(r, row, col);
             const unsigned cx = static_cast<unsigned>(x - r + col), cy = static_cast<unsigned>(y - r + row);
-            if (cx < static_cast<unsigned>(width_) && cy < static_cast<unsigned>(height_)) {
-                auto& s = sh.at(static_cast<std::size_t>(cy) * width_ + cx);
-                const std::uint8_t next = static_cast<std::uint8_t>(s & m);
-                if (next != s) {
-                    s = next;
-                    changed = true;
-                }
-            }
+            if (cx < static_cast<unsigned>(width_) && cy < static_cast<unsigned>(height_))
+                sh.at(static_cast<std::size_t>(cy) * width_ + cx) &= m;
         }
-    if (changed) updateShroudInRegionOf(side, std::max(x - r - 1, 0), std::max(y - r - 1, 0), x + 2 + r, y + 2 + r);
+    updateShroudInRegionOf(side, std::max(x - r - 1, 0), std::max(y - r - 1, 0), x + 2 + r, y + 2 + r);
 }
 
 // UpdateShroudInRegion 0x44cd10 over columns x0..x1-1, rows y0..y1-1 (clamped to the map).

@@ -895,13 +895,13 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
             for (int i = S.firstBuilding; i != -1; i = S.nextObject(i)) {
                 Building& b = S.buildings[i];
                 if (b.state == 17 || (b.flags & 6)) continue;
-                // Cheap AABB reject before 16-tile closestBuildingTileManhattan: if the entire building
-                // footprint lies >= R px away on either axis, amount() is guaranteed to return false.
-                if (b.tileX <= b.maxX && b.tileY <= b.maxY &&
-                    (px + rInt <= b.tileX * 32 || px - rInt >= (b.maxX + 1) * 32 ||
-                     py + rInt <= b.tileY * 32 || py - rInt >= (b.maxY + 1) * 32))
-                    continue;
                 const auto& bt = buildingTemplate(b);
+                // Conservative AABB reject derived from the same art origin and template as
+                // closestBuildingTileManhattan (safe even after ET_CHANGE_BUILDING_TYPE).
+                const int bx0 = div32(px16(b.posX)), by0 = div32(px16(b.posY) - bt.artHeight);
+                if (px + rInt <= bx0 * 32 || px - rInt >= (bx0 + 4) * 32 ||
+                    py + rInt <= by0 * 32 || py - rInt >= (by0 + 4) * 32)
+                    continue;
                 int cx = 0, cy = 0;
                 closestBuildingTileManhattan(b, tx, ty, cx, cy);
                 std::uint32_t dmg = 0;

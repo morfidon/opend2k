@@ -38,6 +38,10 @@ struct ServerStats {
 class ServerCore {
 public:
     explicit ServerCore(ServerConfig cfg, std::uint64_t seed = 0);
+    ServerCore(const ServerCore&) = delete;
+    ServerCore& operator=(const ServerCore&) = delete;
+    ServerCore(ServerCore&&) = delete;
+    ServerCore& operator=(ServerCore&&) = delete;
 
     // One received datagram: appends the answers / forwarded datagrams to `out`.
     void handle(const Endpoint& from, std::span<const std::uint8_t> d, std::uint64_t nowMs, std::vector<Outgoing>& out);

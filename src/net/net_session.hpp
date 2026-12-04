@@ -211,7 +211,7 @@ private:
     void enterDesync(std::uint32_t tick, const std::string& detail);
     void end(const std::string& reason);
     void compare(LinkState& l, std::uint32_t tick, std::uint64_t theirs);
-    std::span<const std::uint8_t> buildPacket(const LinkState& l, std::uint64_t now) const;
+    std::span<const std::uint8_t> buildPacket(const LinkState& l, std::uint64_t now, bool periodic) const;
     bool humanActive(int p) const;
     bool activeAt(int p, std::uint32_t tick) const;  // a human still playing in that tick
     bool canPause(int p) const;

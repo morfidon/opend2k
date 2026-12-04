@@ -100,11 +100,13 @@ void SoftShroud::sync(const game::World& w) {
     const std::uint32_t ticks = w.gameTicks();
     const bool fresh = snap;
     snap = snap || ticks < kStartTicks || ticks < lastTicks_ || ticks - lastTicks_ > kJumpTicks;
-    const bool refreshFog = fresh || ticks != lastTicks_ || fogViewer_ != w.viewSide();
-    if (refreshFog) {
+    const bool refreshBytes = fresh || ticks != lastTicks_ || bytesViewer_ != w.viewSide();
+    if (refreshBytes) {
+        bytesViewer_ = w.viewSide();
         for (int y = 0; y < ch; ++y)
             for (int x = 0; x < cw; ++x) bytes_[std::size_t(y) * std::size_t(cw) + std::size_t(x)] = w.cell(x, y).shroud;
     }
+    const bool refreshFog = fresh || ticks != lastTicks_ || fogViewer_ != w.viewSide();
     collectSources(w);
     lastTicks_ = ticks;
     const float dt = pendingDt_;

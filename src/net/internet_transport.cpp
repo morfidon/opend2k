@@ -306,11 +306,19 @@ void InternetTransport::onPunch(const Endpoint& from, std::span<const std::uint8
         return;
     }
     p.rttDirect = rtt;
-    if (p.path != Path::Direct || from != p.direct) {  // direct path verified (also recovers immediately from NAT port rebind)
+    const std::uint64_t tNow = now();
+    if (p.path != Path::Direct) {  // our probe got through and back: a direct path (also after a relay fallback)
         p.path = Path::Direct;
         p.direct = from;
+        p.lastDirectRecv = tNow;
+    } else if (from == p.direct) {
+        p.lastDirectRecv = tNow;
+    } else if (tNow - p.lastDirectRecv >= kReprobeMs) {
+        // Only switch an already-direct route to an alternate endpoint if the current route has gone quiet,
+        // so a slower NAT-hairpin reply never replaces a healthy LAN direct route.
+        p.direct = from;
+        p.lastDirectRecv = tNow;
     }
-    p.lastDirectRecv = now();
 }
 
 void InternetTransport::onServer(std::span<const std::uint8_t> d, int& peer, std::vector<std::uint8_t>& out, bool& delivered) {

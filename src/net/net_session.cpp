@@ -605,7 +605,7 @@ bool NetSession::peersHave(std::uint32_t tick) const {
 
 // --- sending -------------------------------------------------------------------------------
 
-std::span<const std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint64_t now) const {
+std::span<const std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint64_t now, bool periodic) const {
     const int n = players();
     SaveWriter& w = pktScratch_;
     w.data().clear();
@@ -660,7 +660,10 @@ std::span<const std::uint8_t> NetSession::buildPacket(const LinkState& l, std::u
     for (int p = 0; p < n && !full; ++p) {
         const auto sp = static_cast<std::size_t>(p);
         if (p == l.link.player) continue;
-        if (p != cfg_.localPlayer && leftAt_[sp] == kNever && l.ack[sp] >= executedTick_ && have_[sp] <= l.ack[sp] + grace) continue;
+        // Skip speculative third-party bridging on immediate sends when the direct link looks healthy,
+        // but always allow periodic resends to forward batches the neighbour needs for its next tick
+        // (prevents deadlock in a ring topology with low inputDelay).
+        if (p != cfg_.localPlayer && !periodic && leftAt_[sp] == kNever && l.ack[sp] >= executedTick_ && have_[sp] <= l.ack[sp] + grace) continue;
         std::size_t sent = 0;
         for (auto it = batches_[sp].upper_bound(l.ack[sp]); it != batches_[sp].end() && it->first <= have_[sp]; ++it) {
             if (sent >= kMaxBatchesPerPlayer || it->second.orders.size() > 0xFFFF) break;
@@ -746,13 +749,14 @@ void NetSession::flush(std::uint64_t now) {
     if (blocked && !waiting_) waitSince_ = now;
     waiting_ = blocked;
     for (LinkState& l : links_) {
+        const bool periodic = now - l.lastSent >= kResendMs;
         if (leftAt_[static_cast<std::size_t>(l.link.player)] != kNever && state_ != State::Leaving) {
             // A peer that left: tell it a few more times that we know (then silence).
             if (now - l.lastSent < 200) continue;
-        } else if (!newData_ && !l.dirty && now - l.lastSent < kResendMs) {
+        } else if (!newData_ && !l.dirty && !periodic) {
             continue;
         }
-        const auto pkt = buildPacket(l, now);
+        const auto pkt = buildPacket(l, now, periodic);
         t_.send(l.link.peer, pkt);
         l.lastSent = now;
         l.dirty = false;
