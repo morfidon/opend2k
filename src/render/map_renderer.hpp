@@ -215,7 +215,7 @@ private:
     void drawSelection(const game::World& w, const game::Unit& u, const Camera& cam);
     void drawHealthBars(const game::World& w, const Camera& cam);
     void drawPipRow(float x, float y, float w, float h, int filled, int n, float z);
-    void drawBar(float x, float y, float w, float h, float frac, float trailFrac = 0.0f);
+    void drawBar(float x, float y, float w, float h, float frac, float trailFrac = 0.0f, bool criticalPulse = false);
     HealthTrailCache healthTrail_;
     struct SelectSnap {
         Uint64 sinceMs = 0;

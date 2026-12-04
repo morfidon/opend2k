@@ -3991,9 +3991,9 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
     frameWorld_ = &w;
     frameShroud_ = o.showShroud;
     infScale_ = o.infantryScale;
-    auto bar = [&](float cx, float y, float halfW, float h, float frac, float trailFrac) {
+    auto bar = [&](float cx, float y, float halfW, float h, float frac, float trailFrac, bool crit = false) {
         const SDL_FRect back{std::round(cx - halfW), std::round(y), std::round(2 * halfW), std::round(h)};
-        render::drawHealthBarWithTrail(r_, back.x, back.y, back.w, back.h, frac, trailFrac);
+        render::drawHealthBarWithTrail(r_, back.x, back.y, back.w, back.h, frac, trailFrac, crit);
     };
     healthTrail_.beginFrame(SDL_GetTicks());
     for (const auto& side : w.sides()) {
@@ -4081,7 +4081,7 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
             if (showBar) {
                 const float uFrac = std::clamp(float(u.health) / float(t.hitPoints), 0.f, 1.f);
                 const float uTrail = healthTrail_.trailFor(render::HealthTrailCache::unitKey(u.side, u.index, u.bornTick), uFrac);
-                bar(sx, sy - lift - 3 * z, h * ppw, std::round(3 * z), uFrac, uTrail);
+                bar(sx, sy - lift - 3 * z, h * ppw, std::round(3 * z), uFrac, uTrail, own && u.selected);
             }
             // Control-group badge left of the bar (render/group_badge.hpp).
             if (badge) {

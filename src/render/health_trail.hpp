@@ -80,7 +80,8 @@ private:
     std::uint32_t frame_ = 0;
 };
 
-inline void drawHealthBarWithTrail(SDL_Renderer* r, float x, float y, float bw, float bh, float frac, float trailFrac) {
+inline void drawHealthBarWithTrail(SDL_Renderer* r, float x, float y, float bw, float bh, float frac, float trailFrac,
+                                   bool criticalPulse = false) {
     const SDL_FRect back{x, y, bw, bh};
     SDL_SetRenderDrawColor(r, 0, 0, 0, 180);
     SDL_RenderFillRect(r, &back);
@@ -89,11 +90,19 @@ inline void drawHealthBarWithTrail(SDL_Renderer* r, float x, float y, float bw, 
         SDL_SetRenderDrawColor(r, 255, 190, 175, 225);
         SDL_RenderFillRect(r, &trail);
     }
+    const bool crit = criticalPulse && frac > 0.0f && frac <= 0.25f;
+    const float p = crit ? (0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.014f)) : 0.0f;
     if (frac > 0.5f) SDL_SetRenderDrawColor(r, 40, 220, 60, 255);
     else if (frac > 0.25f) SDL_SetRenderDrawColor(r, 240, 200, 40, 255);
+    else if (crit) SDL_SetRenderDrawColor(r, 255, Uint8(45 + 65 * p), Uint8(35 + 45 * p), 255);
     else SDL_SetRenderDrawColor(r, 230, 40, 30, 255);
     const SDL_FRect fill{x, y, std::round(bw * std::clamp(frac, 0.0f, 1.0f)), bh};
     SDL_RenderFillRect(r, &fill);
+    if (crit) {
+        const SDL_FRect rim{x - 1.0f, y - 1.0f, bw + 2.0f, bh + 2.0f};
+        SDL_SetRenderDrawColor(r, 255, 72, 52, Uint8(110 + 140 * p));
+        SDL_RenderRect(r, &rim);
+    }
 }
 
 }  // namespace d2k::render
