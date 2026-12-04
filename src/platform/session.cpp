@@ -4667,9 +4667,12 @@ void Session::drawSuperweaponReticle(const render::Camera& cam) {
     };
 
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    const float wavePhase = std::fmod(t * 1.15f, 1.0f);
+    const float waveFade = 1.0f - wavePhase;
     if (deathHand) {
-        // Outer scatter/blast zone (~4 tiles) + inner impact bullseye + rotating crosshair ticks.
+        // Outer scatter/blast zone (~4 tiles) + expanding impact wave + inner impact bullseye + rotating crosshair ticks.
         drawCircle(128.0f, render::Colour{255, 86, 52, Uint8(145 + 75 * pulse)}, true, t * 0.65f);
+        drawCircle(48.0f + 80.0f * wavePhase, render::Colour{255, 196, 120, Uint8(std::clamp(int(waveFade * 185.0f), 0, 185))}, false, 0.0f);
         drawCircle(48.0f, render::Colour{255, 165, 90, Uint8(170 + 70 * pulse)}, false, 0.0f);
         for (int k = 0; k < 4; ++k) {
             const float a = t * 0.9f + float(k) * 1.5707963f;
@@ -4681,8 +4684,9 @@ void Session::drawSuperweaponReticle(const render::Camera& cam) {
             }
         }
     } else {
-        // Ornithopter airstrike zone (~2.5 tiles) + sweeping directional flight chevrons.
+        // Ornithopter airstrike zone (~2.5 tiles) + expanding pulse wave + sweeping directional flight chevrons.
         drawCircle(80.0f, render::Colour{255, 196, 76, Uint8(150 + 80 * pulse)}, true, -t * 0.7f);
+        drawCircle(24.0f + 56.0f * wavePhase, render::Colour{255, 224, 130, Uint8(std::clamp(int(waveFade * 175.0f), 0, 175))}, false, 0.0f);
         drawCircle(24.0f, render::Colour{255, 232, 140, Uint8(180 + 60 * pulse)}, false, 0.0f);
         const float sweep = std::fmod(t * 96.0f, 128.0f) - 64.0f;
         for (float off : {-26.0f, 0.0f, 26.0f}) {
@@ -6479,8 +6483,7 @@ void Session::renderFrame(Ui& ui) {
         }
     }
     if (!classic && !paused_ && end == game::GameEnd::None && cursorMode_ >= 2 && cursorMode_ <= 5) {
-        // Subtle pulsing viewport edge accent for active click modes (Repair, Sell, TargetWeapon),
-        // plus an animated blast-radius reticle under the pointer when aiming Ornithopters / Death Hand.
+        // Subtle pulsing viewport edge accent for active click modes (Repair, Sell, TargetWeapon).
         const Uint64 modeNow = SDL_GetTicks();
         const float pulse = 0.5f + 0.5f * std::sin(float(modeNow) * (cursorMode_ >= 4 ? 0.011f : 0.007f));
         const render::Colour mc = cursorMode_ == 2 ? render::Colour{90, 235, 165, 255}
@@ -6504,35 +6507,6 @@ void Session::renderFrame(Ui& ui) {
         };
         drawEdgeBand(glowT, softA);
         drawEdgeBand(edgeT, rimA);
-
-        if ((cursorMode_ == 4 || cursorMode_ == 5) && mouseX_ >= 0 && mouseX_ < float(viewW_) && mouseY_ >= topY && mouseY_ < float(viewH_)) {
-            const float baseRadius = (cursorMode_ == 5 ? 96.0f : 68.0f) * (view3d() ? ppp_ : cam_.zoom);
-            const float outerR = baseRadius * (0.94f + 0.08f * pulse);
-            const float innerR = baseRadius * (0.35f + 0.65f * std::fmod(float(modeNow) * 0.0012f, 1.0f));
-            const float rot = float(modeNow) * 0.0018f;
-            SDL_FPoint ring[33];
-            for (int i = 0; i <= 32; ++i) {
-                const float a = float(i) * 6.2831853f / 32.0f;
-                ring[i] = {mouseX_ + outerR * std::cos(a), mouseY_ + outerR * std::sin(a)};
-            }
-            SDL_SetRenderDrawColor(r_, 255, 86, 62, Uint8(std::clamp(int(140.0f + 95.0f * pulse), 0, 235)));
-            SDL_RenderLines(r_, ring, 33);
-            for (int i = 0; i <= 32; ++i) {
-                const float a = float(i) * 6.2831853f / 32.0f;
-                ring[i] = {mouseX_ + innerR * std::cos(a), mouseY_ + innerR * std::sin(a)};
-            }
-            const float innerFade = 1.0f - (innerR - baseRadius * 0.35f) / std::max(1.0f, baseRadius * 0.65f);
-            SDL_SetRenderDrawColor(r_, 255, 196, 120, Uint8(std::clamp(int(innerFade * 185.0f), 0, 185)));
-            SDL_RenderLines(r_, ring, 33);
-            // Rotating crosshair ticks around the outer blast ring.
-            SDL_SetRenderDrawColor(r_, 255, 235, 195, 225);
-            for (int k = 0; k < 4; ++k) {
-                const float a = rot + float(k) * 1.5707963f;
-                const float ca = std::cos(a), sa = std::sin(a);
-                SDL_RenderLine(r_, mouseX_ + ca * (outerR - 7.0f * ppp_), mouseY_ + sa * (outerR - 7.0f * ppp_),
-                               mouseX_ + ca * (outerR + 5.0f * ppp_), mouseY_ + sa * (outerR + 5.0f * ppp_));
-            }
-        }
     }
     SDL_SetRenderClipRect(r_, nullptr);
     if (classic) {

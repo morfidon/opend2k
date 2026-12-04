@@ -98,7 +98,7 @@ private:
     void drawTabs(const game::World& w, int side, float mouseX, float mouseY);
     void drawItem(const Item& it, const game::World& w, int side, bool hover);
     void drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const game::QueueState& q, int house, UiSkin::Bezel st);
-    void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f);
+    void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f, bool sheen = false);
     void drawShortfall(const SDL_FRect& rc, int remainingCost, int credits);
     void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st, float pop = 0.0f);
     void drawPower(unsigned percent, float dt);

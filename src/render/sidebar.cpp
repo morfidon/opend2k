@@ -216,7 +216,7 @@ void Sidebar::drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const ga
 // Ready / Hold (Display__DrawNormalSideBarMenu): in the original pulsing green (r = b = 20 + t,
 // g = 210 + t, t 0..40 per drawn frame), centred on a dark pill, the slot framed in the same colour.
 // When `flash > 0` (just became READY), adds a brief bright edge flash and subtle pill micro-bounce.
-void Sidebar::drawReadyText(const SDL_FRect& slot, const char* text, float flash) {
+void Sidebar::drawReadyText(const SDL_FRect& slot, const char* text, float flash, bool sheen) {
     const SDL_FRect rc = skin_.bezelInner(slot);
     const int t = int(SDL_GetTicks() / 16 % 41);
     const Colour c{Uint8(20 + t), Uint8(210 + t), Uint8(20 + t), 255};
@@ -229,10 +229,10 @@ void Sidebar::drawReadyText(const SDL_FRect& slot, const char* text, float flash
                       std::max(1.0f, skin_.px(1.5f)));
         skin_.fill(rc, Colour{160, 255, 140, Uint8(std::clamp(int(flash * 75), 0, 75))});
     }
-    // Periodic diagonal sheen sweep across READY icons (plus an immediate sweep on initial ready).
+    // Periodic diagonal sheen sweep across READY icons only (never HOLD).
     const Uint64 nowMs = SDL_GetTicks();
     const float cycle = float(nowMs % 2400u) / 2400.0f;
-    const float sweepT = flash > 0.0f ? (1.0f - flash) : (cycle < 0.24f ? cycle / 0.24f : -1.0f);
+    const float sweepT = !sheen ? -1.0f : (flash > 0.0f ? (1.0f - flash) : (cycle < 0.24f ? cycle / 0.24f : -1.0f));
     if (sweepT >= 0.0f && sweepT <= 1.0f) {
         const float slant = rc.h * 0.42f;
         const float bandW = rc.w * 0.26f;
@@ -380,7 +380,7 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
         if (!q.ready && !buildingIconGreyed(bq, it.type)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
         const float flash = readyFlashFor(animKey, q.ready, now);
-        if (q.ready) drawReadyText(rc, tr("READY"), flash);
+        if (q.ready) drawReadyText(rc, tr("READY"), flash, true);
         else if (q.onHold) drawReadyText(rc, tr("HOLD"));
         break;
     }
@@ -404,7 +404,7 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         }
         const float flash = readyFlashFor(animKey, q.active && q.ready, now);
         if (q.active && q.ready) {
-            drawReadyText(rc, tr("READY"), flash);
+            drawReadyText(rc, tr("READY"), flash, true);
             if (special && flash > 0.0f) {
                 // Expanding shockwave ring radiating from the newly ready superweapon icon.
                 const float u = 1.0f - flash;
@@ -650,12 +650,18 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         tabIndicatorX_ = targetTabX;
         tabIndicatorVel_ = 0.0f;
     } else {
-        // Underdamped spring for a crisp, tactile tab switch with a tiny overshoot.
+        // Substepped underdamped spring (stable even at 20 FPS / dt = 0.05 s).
         constexpr float kStiffness = 520.0f;
         constexpr float kDamping = 34.0f;
-        const float accel = (targetTabX - tabIndicatorX_) * kStiffness - tabIndicatorVel_ * kDamping;
-        tabIndicatorVel_ += accel * dt;
-        tabIndicatorX_ += tabIndicatorVel_ * dt;
+        constexpr float kMaxStep = 0.008f;
+        float rem = dt;
+        while (rem > 0.0f) {
+            const float step = std::min(rem, kMaxStep);
+            const float accel = (targetTabX - tabIndicatorX_) * kStiffness - tabIndicatorVel_ * kDamping;
+            tabIndicatorVel_ += accel * step;
+            tabIndicatorX_ += tabIndicatorVel_ * step;
+            rem -= step;
+        }
         if (std::abs(targetTabX - tabIndicatorX_) < 0.35f && std::abs(tabIndicatorVel_) < 2.0f) {
             tabIndicatorX_ = targetTabX;
             tabIndicatorVel_ = 0.0f;
@@ -788,18 +794,28 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
         switch (it.kind) {
         case Item::Header: return {};
         case Item::Purchase:
-            if (button == SDL_BUTTON_LEFT && picked && !w.starportBusy(side)) return {SidebarAction::StarportPurchase};
-            if (button == SDL_BUTTON_LEFT) triggerShake(itemAnimKey(it.kind, it.type), w.spendableCredits(side) < w.starportOrderValue(side));
+            if (button == SDL_BUTTON_LEFT && picked && !w.starportBusy(side)) {
+                if (w.spendableCredits(side) < w.starportOrderValue(side)) {
+                    triggerShake(itemAnimKey(it.kind, it.type), true);
+                }
+                return {SidebarAction::StarportPurchase};
+            }
+            if (button == SDL_BUTTON_LEFT) triggerShake(itemAnimKey(it.kind, it.type), false);
             return {};
         case Item::Cancel:
             if (x >= it.rc.x + it.rc.w - skin_.px(46) && picked) return {SidebarAction::StarportCancel};
             return {};
         case Item::Port:
             if (w.starportBusy(side) || (button == SDL_BUTTON_LEFT && !it.available)) {
-                triggerShake(itemAnimKey(it.kind, it.type), !w.starportBusy(side) && !it.available);
+                // `available` reflects stock / frigate / 6-unit limit, not credits.
+                triggerShake(itemAnimKey(it.kind, it.type), false);
                 return {};
             }
-            triggerClickPop(itemAnimKey(it.kind, it.type));
+            if (button == SDL_BUTTON_LEFT && w.spendableCredits(side) < w.starportOrderValue(side) + it.cost) {
+                triggerShake(itemAnimKey(it.kind, it.type), true);
+            } else {
+                triggerClickPop(itemAnimKey(it.kind, it.type));
+            }
             return {button == SDL_BUTTON_RIGHT ? SidebarAction::StarportUnpick : SidebarAction::StarportPick, it.type};
         case Item::Upgrade: {
             // Original page: left = GenerateUpgradePickOrder (starts it, or resumes it from hold),
