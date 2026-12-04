@@ -5260,6 +5260,27 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             skin_->label(mark, badge.x + (bw - tw) * 0.5f, badge.y, render::Colour{255, 210, 120, 255}, ts, true);
         }
 
+        // Starport approach beacons: 4 sequentially pulsing amber landing lights while a frigate is inbound.
+        if (bt.specialBehavior == game::building_behaviour::kStarport && world.starportBusy(playerSide_)) {
+            const Uint64 spNow = SDL_GetTicks();
+            const float bw = std::max(32.0f, float(bt.artWidth));
+            const float bh = std::max(32.0f, float(bt.artHeight));
+            const float bx0 = b.tileX * 32.0f + bw * 0.14f, bx1 = b.tileX * 32.0f + bw * 0.86f;
+            const float by0 = b.tileY * 32.0f + bh * 0.16f, by1 = b.tileY * 32.0f + bh * 0.84f;
+            const SDL_FPoint corners[4] = {{bx0, by0}, {bx1, by0}, {bx1, by1}, {bx0, by1}};
+            const float dotR = std::max(2.0f, skin_->px(2.4f));
+            for (int c = 0; c < 4; ++c) {
+                float csx = 0.0f, csy = 0.0f;
+                if (!projectWorld(corners[c].x, corners[c].y, csx, csy)) continue;
+                const float ph = 0.5f + 0.5f * std::sin(float(spNow) * 0.01f - float(c) * 1.5707963f);
+                const float haloR = dotR * (1.5f + 0.7f * ph);
+                skin_->fill({std::round(csx - haloR), std::round(csy - haloR), std::round(2 * haloR), std::round(2 * haloR)},
+                            render::Colour{255, 175, 48, Uint8(std::clamp(int(45.0f + 95.0f * ph), 0, 140))});
+                skin_->fill({std::round(csx - dotR), std::round(csy - dotR), std::round(2 * dotR), std::round(2 * dotR)},
+                            render::Colour{255, Uint8(210 + 40 * ph), Uint8(110 + 95 * ph), Uint8(std::clamp(int(145.0f + 110.0f * ph), 0, 255))});
+            }
+        }
+
         // Selected refinery: draw animated amber links to own live harvesters.
         if (b.selected && bt.specialBehavior == game::building_behaviour::kRefinery) {
             const float clipMaxX = float(viewW_) + 24.0f, clipMaxY = float(viewH_) + 24.0f;
