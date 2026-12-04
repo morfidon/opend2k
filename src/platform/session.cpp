@@ -733,6 +733,8 @@ bool Session::tacticalPauseAvailable() const {
 void Session::toggleTacticalPause() {
     if (!tacticalPaused_ && !tacticalPauseAvailable()) return;
     tacticalPaused_ = !tacticalPaused_;
+    tacticalToggleMs_ = SDL_GetTicks();
+    tacticalWasPaused_ = tacticalPaused_;
     last_ = SDL_GetTicksNS();  // the resume starts from the held phase (update() takes no dt for the pause)
     SDL_Log("Tactical pause %s (tick %u)", tacticalPaused_ ? "on" : "off", world_->gameTicks());
 }
@@ -1656,13 +1658,18 @@ void Session::drawClassicPeekLabel() {
 // Tactical pause: a bold "PAUSED" in a dark plate with the house accent, centred on cx with its top at
 // y, and a smaller hint below (the key only when the last input was not touch). scale = UI text scale.
 void Session::drawTacticalPauseMark(float cx, float y, float scale) {
-    // Subtle amber edge vignette around the battlefield in Enhanced / 3D so Tactical Pause feels unmistakable.
+    const Uint64 nowMs = SDL_GetTicks();
+    const float inT = (tacticalToggleMs_ > 0 && nowMs >= tacticalToggleMs_)
+                          ? std::clamp(float(nowMs - tacticalToggleMs_) / 180.0f, 0.0f, 1.0f)
+                          : 1.0f;
+    const float ease = 1.0f - (1.0f - inT) * (1.0f - inT);
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.004f);
+    // Smoothly fading amber edge vignette around the battlefield in Enhanced / 3D.
     if (!classicUi() && viewW_ > 0 && viewH_ > 0) {
-        const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.004f);
         const float band = skin_->px(18.0f);
         for (int i = 0; i < 4; ++i) {
             const float step = band / 4.0f;
-            const Uint8 a = Uint8(std::clamp(int((42.0f + 16.0f * pulse) * float(4 - i) / 4.0f), 0, 75));
+            const Uint8 a = Uint8(std::clamp(int((42.0f + 16.0f * pulse) * ease * float(4 - i) / 4.0f), 0, 75));
             const render::Colour c{235, 165, 62, a};
             const float off = float(i) * step;
             skin_->fill({0, off, float(viewW_), step}, c);
@@ -1678,12 +1685,16 @@ void Session::drawTacticalPauseMark(float cx, float y, float scale) {
     const float hw = skin_->textW(hint, small), hh = skin_->textH(small);
     const float padX = std::round(h * 0.6f), padY = std::round(h * 0.25f), gap = std::round(hh * 0.3f);
     const float boxW = std::max(w, hw) + 2 * padX, boxH = h + gap + hh + 2 * padY;
-    const SDL_FRect box{std::round(cx - boxW / 2), std::round(y), std::round(boxW), std::round(boxH)};
-    skin_->fill(box, render::Colour{0, 0, 0, 165});
+    const float slideY = (1.0f - ease) * skin_->px(8.0f);
+    const SDL_FRect box{std::round(cx - boxW / 2), std::round(y - slideY), std::round(boxW), std::round(boxH)};
+    skin_->fill(box, render::Colour{0, 0, 0, Uint8(std::clamp(int(165.0f * ease), 0, 165))});
     const render::Colour a = skin_->accent();
-    skin_->outline(box, render::Colour{a.r, a.g, a.b, 220}, std::max(1.0f, std::round(scale)));
-    skin_->label(t, std::round(cx - w / 2), box.y + padY, render::Colour{255, 236, 200, 255}, big, true);
-    skin_->label(hint, std::round(cx - hw / 2), box.y + padY + h + gap, render::Colour{220, 205, 175, 255}, small);
+    skin_->outline(box, render::Colour{a.r, a.g, a.b, Uint8(std::clamp(int((175.0f + 75.0f * pulse) * ease), 0, 250))},
+                   std::max(1.0f, std::round(scale)));
+    skin_->label(t, std::round(cx - w / 2), box.y + padY,
+                 render::Colour{255, 236, 200, Uint8(std::clamp(int(255.0f * ease), 0, 255))}, big, true);
+    skin_->label(hint, std::round(cx - hw / 2), box.y + padY + h + gap,
+                 render::Colour{220, 205, 175, Uint8(std::clamp(int(255.0f * ease), 0, 255))}, small);
 }
 
 // PlayUnitResponse 0x49f240: the selected unit with the highest voice priority speaks
@@ -6751,8 +6762,23 @@ void Session::renderFrame(Ui& ui) {
         }
     }
     command_->drawTopBar(world, playerSide_, mouseX_, mouseY_);
-    if (tacticalPaused_ && !paused_)  // below the classic view's caption
+    if (tacticalPaused_ && !paused_) {  // below the classic view's caption
         drawTacticalPauseMark(viewW_ / 2.0f, command_->topBarH() + skin_->px(peek ? 26 : 8), skin_->ts());
+    } else if (!paused_ && !tacticalWasPaused_ && tacticalToggleMs_ > 0) {
+        // Brief crisp green-gold edge flash (~280 ms) when resuming from tactical pause.
+        const Uint64 resNow = SDL_GetTicks();
+        if (resNow >= tacticalToggleMs_ && resNow - tacticalToggleMs_ < 280) {
+            const float u = float(resNow - tacticalToggleMs_) / 280.0f;
+            const Uint8 a = Uint8(std::clamp(int((1.0f - u) * (1.0f - u) * 185.0f), 0, 185));
+            const float topY = command_->topBarH();
+            const float t = std::max(2.0f, skin_->px(2.5f));
+            const render::Colour rc{135, 245, 155, a};
+            skin_->fill({0, topY, float(viewW_), t}, rc);
+            skin_->fill({0, float(viewH_) - t, float(viewW_), t}, rc);
+            skin_->fill({0, topY + t, t, std::max(0.0f, float(viewH_) - topY - 2.0f * t)}, rc);
+            skin_->fill({float(viewW_) - t, topY + t, t, std::max(0.0f, float(viewH_) - topY - 2.0f * t)}, rc);
+        }
+    }
     // Hover tooltips (panel icons / buttons); not over menus.
     if (!paused_ && end == game::GameEnd::None) {
         const SDL_FPoint pointer{mouseX_, mouseY_};

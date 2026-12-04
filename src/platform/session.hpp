@@ -754,6 +754,8 @@ private:
         std::uint32_t bornTick = 0;
         Uint64 sinceMs = 0;
     } unitLocator_;
+    Uint64 tacticalToggleMs_ = 0;
+    bool tacticalWasPaused_ = false;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};
