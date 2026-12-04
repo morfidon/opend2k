@@ -740,6 +740,9 @@ private:
     int specialPillBeh_ = -1;
     bool specialPillReady_ = false;
     bool specialPillStarport_ = false;
+    bool prevSpecialReady_ = false;
+    Uint64 specialReadyMs_ = 0;
+    std::string specialReadyBanner_;
     SDL_FRect idleArmyRect_{};
     int idleArmyCursor_ = -1;
     struct CamBookmark {

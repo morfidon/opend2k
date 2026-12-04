@@ -393,9 +393,35 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         drawSlotIcon(rc, it.iconFrame, busy && !mine && (!extendedQueue || special), q, house, bz);
         if (!special) cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
         if (!special && !(q.active && q.ready)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
+        if (special && q.active && !q.ready && q.fraction >= 0.85f) {
+            // Accelerating countdown pulse during the final 15% of superweapon charge.
+            const float near = std::clamp((q.fraction - 0.85f) / 0.15f, 0.0f, 1.0f);
+            const float freq = 0.008f + 0.018f * near;
+            const float p = 0.5f + 0.5f * std::sin(float(now) * freq);
+            const Colour ac = skin_.accent();
+            skin_.outline(ir, Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int((80.0f + 170.0f * p) * (0.4f + 0.6f * near)), 0, 255))},
+                          std::max(1.0f, skin_.px(1.2f + 0.6f * near)));
+        }
         const float flash = readyFlashFor(animKey, q.active && q.ready, now);
-        if (q.active && q.ready) drawReadyText(rc, tr("READY"), flash);
-        else if (q.active && q.onHold) drawReadyText(rc, tr("HOLD"));
+        if (q.active && q.ready) {
+            drawReadyText(rc, tr("READY"), flash);
+            if (special && flash > 0.0f) {
+                // Expanding shockwave ring radiating from the newly ready superweapon icon.
+                const float u = 1.0f - flash;
+                const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+                const float cx = ir.x + ir.w * 0.5f, cy = ir.y + ir.h * 0.5f;
+                const float rad = std::min(ir.w, ir.h) * (0.22f + 0.55f * ease);
+                const Colour ac = skin_.accent();
+                SDL_FPoint ring[25];
+                for (int ri = 0; ri <= 24; ++ri) {
+                    const float a = float(ri) * 6.2831853f / 24.0f;
+                    ring[ri] = {cx + rad * std::cos(a), cy + rad * std::sin(a)};
+                }
+                SDL_SetRenderDrawBlendMode(skin_.renderer(), SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(skin_.renderer(), ac.r, ac.g, ac.b, Uint8(std::clamp(int(flash * 235.0f), 0, 235)));
+                SDL_RenderLines(skin_.renderer(), ring, 25);
+            }
+        } else if (q.active && q.onHold) drawReadyText(rc, tr("HOLD"));
         const game::AutoQueueState st = w.autoQueueFor(side, it.type);
         if (st.infinite || st.count > 1 || (extendedQueue && st.count == 1)) drawQueueCount(rc, st, pop);
         break;

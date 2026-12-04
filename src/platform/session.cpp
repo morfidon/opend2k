@@ -5273,6 +5273,12 @@ void Session::drawSpecialStatusPill(const game::World& world) {
         specialPillStarport_ = true;
         label = render::tr("FRIGATE ON ITS WAY");
     }
+    const Uint64 nowMs = SDL_GetTicks();
+    if (specialPillReady_ && !prevSpecialReady_) {
+        specialReadyMs_ = nowMs;
+        specialReadyBanner_ = label;
+    }
+    prevSpecialReady_ = specialPillReady_;
     if (label.empty()) return;
 
     const float ts = skin_->ts() * 0.9f;
@@ -5285,7 +5291,10 @@ void Session::drawSpecialStatusPill(const game::World& world) {
     specialPillRect_ = rc;
 
     const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
-    const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.01f);
+    const bool nearReady = !specialPillReady_ && progress >= 0.85f;
+    const float nearFrac = nearReady ? std::clamp((progress - 0.85f) / 0.15f, 0.0f, 1.0f) : 0.0f;
+    const float pulseFreq = nearReady ? (0.01f + 0.02f * nearFrac) : 0.01f;
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * pulseFreq);
     skin_->fill(rc, hot ? render::Colour{52, 38, 18, 240} : render::Colour{28, 20, 13, 225});
     if (progress >= 0.0f && !specialPillReady_) {
         const float bh = std::max(2.0f, skin_->px(2.0f));
@@ -5293,14 +5302,45 @@ void Session::drawSpecialStatusPill(const game::World& world) {
         skin_->fill({rc.x + 1, rc.y + rc.h - bh - 1, std::round((rc.w - 2) * std::clamp(progress, 0.0f, 1.0f)), bh},
                     render::Colour{ac.r, ac.g, ac.b, 220});
     }
+    const render::Colour ac = skin_->accent();
     const render::Colour rim = specialPillReady_ ? render::Colour{110, 245, 110, Uint8(150 + 105 * pulse)}
+                             : nearReady ? render::Colour{ac.r, ac.g, ac.b, Uint8(120 + 135 * pulse)}
                              : specialPillStarport_ ? render::Colour{255, 195, 72, Uint8(130 + 95 * pulse)}
                                                     : render::Colour{170, 135, 82, 200};
-    skin_->outline(rc, rim, std::max(1.0f, skin_->px(1.1f)));
+    skin_->outline(rc, rim, std::max(1.0f, skin_->px(nearReady ? 1.4f : 1.1f)));
+    if (specialPillReady_ && specialReadyMs_ > 0 && nowMs >= specialReadyMs_ && nowMs - specialReadyMs_ < 650) {
+        const float u = float(nowMs - specialReadyMs_) / 650.0f;
+        const float expand = u * skin_->px(6.0f);
+        const SDL_FRect ring{rc.x - expand, rc.y - expand, rc.w + 2.0f * expand, rc.h + 2.0f * expand};
+        skin_->outline(ring, render::Colour{140, 255, 140, Uint8(std::clamp(int((1.0f - u) * 235.0f), 0, 235))},
+                       std::max(1.0f, skin_->px(1.5f)));
+    }
     const render::Colour txtCol = specialPillReady_ ? render::UiSkin::kGood
                                 : specialPillStarport_ ? render::UiSkin::kWarn
                                                        : render::UiSkin::kSand;
     skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f, txtCol, ts, true);
+
+    // Brief house-colored readiness banner near top-center when a superweapon hits 100%.
+    if (!specialReadyBanner_.empty() && specialReadyMs_ > 0 && nowMs >= specialReadyMs_ && nowMs - specialReadyMs_ < 2200) {
+        const float elapsed = float(nowMs - specialReadyMs_);
+        const float in = std::clamp(elapsed / 220.0f, 0.0f, 1.0f);
+        const float out = elapsed > 1650.0f ? std::clamp((2200.0f - elapsed) / 550.0f, 0.0f, 1.0f) : 1.0f;
+        const float a = in * out;
+        const float bts = skin_->ts() * 1.15f;
+        const float btw = skin_->textW(specialReadyBanner_, bts, true), bth = skin_->textH(bts);
+        const float bw = std::round(btw + skin_->px(28.0f)), bh = std::round(bth + skin_->px(10.0f));
+        const float slideY = (1.0f - (1.0f - (1.0f - in) * (1.0f - in))) * skin_->px(12.0f);
+        const SDL_FRect brc{std::round((float(viewW_) - bw) * 0.5f),
+                            std::round((command_ ? command_->topBarH() : skin_->px(22.0f)) + skin_->px(10.0f) - slideY),
+                            bw, bh};
+        skin_->fill(brc, render::Colour{16, 13, 10, Uint8(std::clamp(int(a * 215.0f), 0, 215))});
+        skin_->fill({brc.x, brc.y, brc.w, std::max(2.0f, skin_->px(2.0f))},
+                    render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 255.0f), 0, 255))});
+        skin_->outline(brc, render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 230.0f), 0, 230))},
+                       std::max(1.0f, skin_->px(1.2f)));
+        skin_->label(specialReadyBanner_, brc.x + (brc.w - btw) * 0.5f, brc.y + (brc.h - bth) * 0.5f,
+                     render::Colour{255, 240, 200, Uint8(std::clamp(int(a * 255.0f), 0, 255))}, bts, true);
+    }
 }
 
 void Session::drawIdleArmyBadge(const game::World& world) {
