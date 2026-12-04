@@ -56,7 +56,8 @@ public:
     void mouseUp() { pressedArrow_ = -1; pressed_ = false; }
     void scroll(float x, float y, float wheel);
     bool contains(float x, float y) const;
-    // Open the Special tab at the starport / upgrade section (STARPORT / UPGRADE buttons).
+    // Open the Special tab at the palace / starport / upgrade section (STARPORT / UPGRADE buttons).
+    void showPalace(bool on) { if (on) jump(Section::Palace); }
     void showStarport(bool on) { if (on) jump(Section::Starport); }
     void showUpgrades(bool on) { if (on) jump(Section::Upgrades); }
     bool starportShown() const { return tab_ == Tab::Special && section_ == Section::Starport; }
