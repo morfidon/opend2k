@@ -483,6 +483,16 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         if (bq.active && bq.type == it.type) q = bq;
         drawSlotIcon(rc, it.iconFrame, buildingIconGreyed(bq, it.type), q, house, bz);
         cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
+        int plannedCount = 0;
+        for (const auto& p : w.buildPlans())
+            if (p.side == side && p.type == it.type) ++plannedCount;
+        if (plannedCount > 0) {
+            const float pPulse = 0.5f + 0.5f * std::sin(float(now) * 0.008f);
+            const std::string tag = plannedCount > 1 ? ("PLAN x" + std::to_string(plannedCount)) : std::string("PLAN");
+            cornerText(tag, false, false, Colour{Uint8(120 + 60 * pPulse), Uint8(205 + 45 * pPulse), 255, 255});
+            skin_.outline(ir, Colour{110, 200, 255, Uint8(std::clamp(int(80.0f + 110.0f * pPulse), 0, 195))},
+                          std::max(1.0f, skin_.px(1.0f)));
+        }
         if (!q.ready && !buildingIconGreyed(bq, it.type)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
         const float flash = readyFlashFor(animKey, q.ready, now);
         if (q.ready) drawReadyText(rc, tr("READY"), flash, true);
