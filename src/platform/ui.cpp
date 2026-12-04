@@ -172,6 +172,26 @@ void Ui::beginFrame() {
 }
 
 void Ui::endFrame() {
+    if (pageFadeMs_ != 0) {
+        const Uint64 nowMs = SDL_GetTicks();
+        const float elapsed = float(nowMs >= pageFadeMs_ ? nowMs - pageFadeMs_ : 0);
+        if (elapsed < 150.0f) {
+            const float u = 1.0f - elapsed / 150.0f;
+            int outW = 0, outH = 0;
+            SDL_GetCurrentRenderOutputSize(r_, &outW, &outH);
+            if (outW > 0 && outH > 0) {
+                SDL_BlendMode prevBlend = SDL_BLENDMODE_NONE;
+                SDL_GetRenderDrawBlendMode(r_, &prevBlend);
+                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(r_, 12, 8, 5, Uint8(std::clamp(int(u * u * 96.0f), 0, 96)));
+                const SDL_FRect full{0, 0, float(outW), float(outH)};
+                SDL_RenderFillRect(r_, &full);
+                SDL_SetRenderDrawBlendMode(r_, prevBlend);
+            }
+        } else {
+            pageFadeMs_ = 0;
+        }
+    }
     const int n = count_;
     if (skipClamp_ > 0) --skipClamp_;
     keyFocusMoved_ = false;

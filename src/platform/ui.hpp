@@ -84,7 +84,7 @@ public:
     void handleEvent(const SDL_Event& e);
     void beginFrame();
     void endFrame();
-    void resetFocus(int id = 0) { focus_ = id; skipClamp_ = 2; }
+    void resetFocus(int id = 0) { focus_ = id; skipClamp_ = 2; pageFadeMs_ = SDL_GetTicks(); }
     int focus() const { return focus_; }
     // Widget ids handed out so far this frame (the next widget gets this id), and the choice / toggle
     // under the mouse this frame (-1 none) with the step a click there would make (-1 the left arrow,
@@ -205,6 +205,7 @@ private:
     // Persistent state.
     int focus_ = 0, lastCount_ = 0, pressId_ = -1, dragId_ = -1;
     int skipClamp_ = 0;  // frames to keep a freshly set focus unclamped (the page changed)
+    Uint64 pageFadeMs_ = 0;
     Uint64 lastClickTicks_ = 0;
     int lastClickRow_ = -1;
     // Per-frame input.

@@ -850,6 +850,18 @@ void UiSkin::clock(const Sprite* bright, const Sprite* grey, const SDL_FRect& ds
 
 void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mouseY, float maxX, float maxY) {
     if (lines.empty()) return;
+    const Uint64 nowMs = SDL_GetTicks();
+    if (nowMs < tipLastCallMs_ || nowMs - tipLastCallMs_ > 90 || tipLastTitle_ != lines[0].text) {
+        tipStartMs_ = nowMs;
+        tipLastTitle_ = lines[0].text;
+    }
+    tipLastCallMs_ = nowMs;
+    const float animT = std::clamp(float(nowMs >= tipStartMs_ ? nowMs - tipStartMs_ : 0) / 110.0f, 0.0f, 1.0f);
+    const float eased = 1.0f - (1.0f - animT) * (1.0f - animT);
+    const float slideY = (1.0f - eased) * px(5.0f);
+    const float prevAlpha = alpha_;
+    alpha_ = prevAlpha * (0.15f + 0.85f * eased);
+
     const float pad = px(5), lh = lineH() + px(2);
     const float iconH = std::max(lh, std::min(px(21), (maxY - 2 * pad - 4) / float(lines.size())));
     const float iconW = iconH * 60 / 47;
@@ -863,7 +875,7 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
     float x = std::max(2.0f, std::min(mouseX - w - px(10), maxX - w - 2));
     float y = mouseY + px(12);
     if (y + h > maxY - 2) y = mouseY - h - px(6);
-    y = std::max(2.0f, y);
+    y = std::max(2.0f, y) + slideY;
     const SDL_FRect box{std::round(x), std::round(y), std::round(w), std::round(h)};
     fill({box.x + px(1), box.y + px(2), box.w, box.h}, Colour{0, 0, 0, 120});  // drop shadow
     fill(box, Colour{30, 20, 13, 242});
@@ -888,6 +900,7 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
         }
         ty += rowH;
     }
+    alpha_ = prevAlpha;
 }
 
 }  // namespace d2k::render

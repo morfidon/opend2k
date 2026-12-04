@@ -152,6 +152,9 @@ private:
     Colour accent_{120, 170, 255, 255}, accentDark_{40, 70, 140, 255};
     std::unordered_map<std::uint64_t, Tex> baked_;
     float bakedK_ = 0;
+    std::string tipLastTitle_;
+    Uint64 tipStartMs_ = 0;
+    Uint64 tipLastCallMs_ = 0;
 };
 
 }  // namespace d2k::render
