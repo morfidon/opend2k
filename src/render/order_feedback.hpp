@@ -43,6 +43,7 @@ public:
     // Modern markers.
     void addMove(float wx, float wy, bool attackGround);
     void addAttackMove(float wx, float wy);  // not original: an orange ring at the attack-move target
+    void addPatrol(const game::World& w, int side, float destX, float destY);  // not original: ping-pong patrol path
     void addScatter(float wx, float wy);     // not original: outward scatter burst arrows
     void addOrderLines(const game::World& w, int side, float destX, float destY, bool attackGround, bool attackMove);
     void addAttackUnit(int side, int index);
@@ -65,8 +66,9 @@ private:
     void stepPuffs();  // the advance part of Display__DrawCursorPuffs 0x428220
 
     struct Marker {
-        enum Kind { Move, AttackGround, AttackUnit, AttackBuilding, AttackMove, Outside, Scatter } kind = Move;
+        enum Kind { Move, AttackGround, AttackUnit, AttackBuilding, AttackMove, Patrol, Outside, Scatter } kind = Move;
         float x = 0, y = 0;
+        float x0 = 0, y0 = 0;  // origin centroid for Patrol path
         int side = -1, index = -1;
         float age = 0;
     };

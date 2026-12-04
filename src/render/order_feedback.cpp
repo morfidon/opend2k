@@ -11,7 +11,7 @@ namespace d2k::render {
 namespace {
 constexpr double kDrawnFrame = 1.0 / 60.0;  // the original's drawn frame (cnc-ddraw maxfps 60)
 constexpr float kMoveLife = 0.6f, kAttackLife = 0.75f, kOutsideLife = 0.8f, kHoverLife = 0.45f, kLineLife = 0.85f,
-                kScatterLife = 0.55f;
+                kScatterLife = 0.55f, kPatrolLife = 1.25f;
 }  // namespace
 
 // AddCursorPuffAnimationToQueue 0x456d50: the first finished entry (frame >= frame count) takes
@@ -50,6 +50,34 @@ void OrderFeedback::addAttackMove(float wx, float wy) {
     m.kind = Marker::AttackMove;
     m.x = wx;
     m.y = wy;
+    markers_.push_back(m);
+}
+
+void OrderFeedback::addPatrol(const game::World& w, int side, float destX, float destY) {
+    Marker m;
+    m.kind = Marker::Patrol;
+    m.x = destX;
+    m.y = destY;
+    m.x0 = destX;
+    m.y0 = destY;
+    if (side >= 0 && side < int(w.sides().size())) {
+        const auto& s = w.sides()[std::size_t(side)];
+        const auto group = w.orderGroup(side);
+        double sx = 0.0, sy = 0.0;
+        int count = 0;
+        for (int idx : group) {
+            if (idx < 0 || idx >= int(s.units.size())) continue;
+            const auto& u = s.units[std::size_t(idx)];
+            if (!u.alive || u.state == game::UnitState::Dead) continue;
+            sx += double(game::fixToPixel(u.posX));
+            sy += double(game::fixToPixel(u.posY));
+            ++count;
+        }
+        if (count > 0) {
+            m.x0 = float(sx / double(count));
+            m.y0 = float(sy / double(count));
+        }
+    }
     markers_.push_back(m);
 }
 
@@ -141,6 +169,7 @@ void OrderFeedback::update(double dt) {
     std::erase_if(markers_, [](const Marker& m) {
         return m.age >= (m.kind == Marker::Outside ? kOutsideLife
                          : m.kind == Marker::Scatter ? kScatterLife
+                         : m.kind == Marker::Patrol ? kPatrolLife
                          : m.kind == Marker::Move || m.kind == Marker::AttackGround || m.kind == Marker::AttackMove ? kMoveLife
                                                                                                                  : kAttackLife);
     });
@@ -315,6 +344,57 @@ void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
             cross(r, project, m.x, m.y, len, 1.8f, SDL_FColor{1.0f, 0.16f, 0.12f, 0.95f * a});
             continue;
         }
+        if (m.kind == Marker::Patrol) {
+            // Animated ping-pong patrol loop between origin centroid (x0, y0) and waypoint (x, y).
+            const float t = std::clamp(m.age / kPatrolLife, 0.0f, 1.0f);
+            const float a = t < 0.72f ? 1.0f : 1.0f - (t - 0.72f) / 0.28f;
+            const SDL_FColor col{0.36f, 0.85f, 1.0f, 0.92f * a};
+            const float rad = 14.0f - 6.0f * easeOut(std::min(1.0f, t * 2.0f));
+            ring(r, project, m.x, m.y, rad - 1.1f, rad + 0.6f, col, 0.75f);
+            ring(r, project, m.x, m.y, 0.0f, 1.8f, col, 0.75f);
+            float sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
+            if (project(m.x0, m.y0, sx0, sy0) && project(m.x, m.y, sx1, sy1) &&
+                std::isfinite(sx0) && std::isfinite(sy0) && std::isfinite(sx1) && std::isfinite(sy1)) {
+                const float dx = sx1 - sx0, dy = sy1 - sy0;
+                const float dist = std::hypot(dx, dy);
+                float ct0 = 0.0f, ct1 = 1.0f;
+                if (dist >= 14.0f && clipSegment(sx0, sy0, sx1, sy1, ct0, ct1) && ct1 > ct0) {
+                    const float ux = dx / dist, uy = dy / dist;
+                    const float px = -uy, py = ux;
+                    const Uint8 la = Uint8(std::clamp(int(a * 210.0f), 0, 210));
+                    SDL_SetRenderDrawColor(r, 95, 220, 255, la);
+                    const float dash = 9.0f, period = 16.0f;
+                    const float visStart = ct0 * dist, visEnd = ct1 * dist;
+                    const float baseD = std::floor(visStart / period) * period;
+                    const int maxSteps = std::min(1024, int(std::ceil((visEnd - baseD) / period)) + 1);
+                    for (int step = 0; step < maxSteps; ++step) {
+                        const float d = baseD + float(step) * period;
+                        if (d >= visEnd) break;
+                        const float d0 = std::max(visStart, d), d1 = std::min(visEnd, d + dash);
+                        if (d1 > d0) SDL_RenderLine(r, sx0 + ux * d0, sy0 + uy * d0, sx0 + ux * d1, sy0 + uy * d1);
+                    }
+                    // Ping-pong glider moving A -> B -> A along the patrol segment.
+                    const float ping = t < 0.5f ? (t * 2.0f) : (2.0f - t * 2.0f);
+                    const float dir = t < 0.5f ? 1.0f : -1.0f;
+                    const float gd = ping * dist;
+                    if (gd >= visStart && gd <= visEnd) {
+                        const float gx = sx0 + ux * gd, gy = sy0 + uy * gd;
+                        SDL_SetRenderDrawColor(r, 255, 236, 150, Uint8(std::clamp(int(a * 245.0f), 0, 245)));
+                        SDL_RenderLine(r, gx + ux * dir * 6.0f, gy + uy * dir * 6.0f,
+                                       gx - ux * dir * 4.0f + px * 4.5f, gy - uy * dir * 4.0f + py * 4.5f);
+                        SDL_RenderLine(r, gx + ux * dir * 6.0f, gy + uy * dir * 6.0f,
+                                       gx - ux * dir * 4.0f - px * 4.5f, gy - uy * dir * 4.0f - py * 4.5f);
+                    }
+                    // Small origin ring when visible.
+                    if (ct0 <= 0.001f) {
+                        SDL_FColor oc = col;
+                        oc.a *= 0.65f;
+                        ring(r, project, m.x0, m.y0, 5.5f, 7.0f, oc, 0.75f);
+                    }
+                }
+            }
+            continue;
+        }
         if (m.kind == Marker::Move || m.kind == Marker::AttackGround || m.kind == Marker::AttackMove) {
             // A ring closing in on the point (16 -> 5 px), fading over its last 40 %, plus a second,
             // later ring for a "landing" pulse; a small dot at the centre.
@@ -333,6 +413,19 @@ void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
                 SDL_FColor c2 = col;
                 c2.a *= 0.55f;
                 ring(r, project, m.x, m.y, r2 - 0.8f, r2 + 0.4f, c2, 0.75f);
+            }
+            if (m.kind == Marker::AttackMove) {
+                // Four inward-closing tactical ticks so Attack-Move stands apart from plain Move.
+                const float e = easeOut(t);
+                const float tr0 = 20.0f - 12.0f * e, tr1 = 26.0f - 14.0f * e;
+                SDL_SetRenderDrawColor(r, 255, 195, 95, Uint8(std::clamp(int(a * 235.0f), 0, 235)));
+                for (int k = 0; k < 4; ++k) {
+                    const float ang = 0.78539816f + float(k) * 1.5707963f;
+                    const float ca = std::cos(ang), sa = std::sin(ang) * 0.75f;
+                    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                    if (project(m.x + ca * tr0, m.y + sa * tr0, x0, y0) && project(m.x + ca * tr1, m.y + sa * tr1, x1, y1))
+                        SDL_RenderLine(r, x0, y0, x1, y1);
+                }
             }
             ring(r, project, m.x, m.y, 0, 1.6f, col, 0.75f);
             continue;

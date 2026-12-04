@@ -541,7 +541,7 @@ private:
     // 60 drawn frames per second whatever the display rate.
     render::OrderFeedback orderFeedback_;
     double flickerClock_ = 0;
-    enum class Feedback { Move, AttackGround, AttackUnit, AttackBuilding, RadarMove, AttackMove, RadarAttackMove };
+    enum class Feedback { Move, AttackGround, AttackUnit, AttackBuilding, RadarMove, AttackMove, RadarAttackMove, Patrol, RadarPatrol };
     void orderFeedback(Feedback kind, float wx, float wy, int targetSide = -1, int targetIndex = -1);
     // Minimap / radar order (Original controls: left click with units selected, like the original
     // radar; Modern controls: right click; Ctrl: force attack). Returns true when an order went out.

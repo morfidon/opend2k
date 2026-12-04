@@ -2351,6 +2351,13 @@ void Session::orderFeedback(Feedback kind, float wx, float wy, int targetSide, i
             if (world_) orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, false, true);
         }
         break;
+    case Feedback::Patrol:
+        if (original) orderFeedback_.addPuff(int(wx), int(wy));
+        else if (world_) orderFeedback_.addPatrol(*world_, playerSide_, wx, wy);
+        break;
+    case Feedback::RadarPatrol:
+        if (!original && world_) orderFeedback_.addPatrol(*world_, playerSide_, wx, wy);
+        break;
     case Feedback::AttackUnit:
     case Feedback::AttackBuilding:
         // Only the target's blink (its flicker counter, as in the original; Enhanced draws it as a brief
@@ -2403,7 +2410,7 @@ bool Session::attackMoveClick(float wx, float wy) {
     }
     // Patrol (not original): the selected units attack-move there and back for ever.
     if ((patrol ? world.orderGroupPatrol(side, tx, ty) : world.orderGroupAttackMove(side, tx, ty)) == 0) return false;  // (Order limit)
-    orderFeedback(Feedback::AttackMove, wx, wy);
+    orderFeedback(patrol ? Feedback::Patrol : Feedback::AttackMove, wx, wy);
     unitResponse(true);
     return true;
 }
@@ -2425,7 +2432,7 @@ bool Session::minimapOrder(float wx, float wy, bool smart) {
         attackMoveArmed_ = patrolArmed_ = false;
         if ((patrol ? world.orderGroupPatrol(side, tx, ty) : world.orderGroupAttackMove(side, tx, ty)) == 0) return false;
         unitResponse(true);
-        orderFeedback(Feedback::RadarAttackMove, cx, cy);
+        orderFeedback(patrol ? Feedback::RadarPatrol : Feedback::RadarAttackMove, cx, cy);
         return true;
     }
     const SDL_Keymod mod = SDL_GetModState();
