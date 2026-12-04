@@ -4391,6 +4391,114 @@ void Session::drawOffscreenThreat(const render::Camera& cam) {
     SDL_RenderLines(r_, outline, 4);
 }
 
+void Session::drawStatusOverlays(const game::World& world, const render::Camera& cam) {
+    if (classicUi() || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
+    const Uint64 nowMs = SDL_GetTicks();
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.009f);
+    const auto& me = world.sides()[std::size_t(playerSide_)];
+    const auto& T = world.rules().templates->bin;
+    const auto eco = world.economy(playerSide_);
+    const bool lowPower = eco.powerPercent < 100;
+    const auto bq = world.buildingQueue(playerSide_);
+    const auto uqs = world.unitQueues(playerSide_);
+
+    auto projectWorld = [&](float wx, float wy, float& sx, float& sy) {
+        if (view3d()) return view3d()->worldToScreen(wx, wy, 10.0f, sx, sy) && std::isfinite(sx) && std::isfinite(sy);
+        sx = (wx - cam.x) * cam.zoom;
+        sy = (wy - cam.y) * cam.zoom;
+        return true;
+    };
+
+    // Per-building status overlays: repairing wrench cross, unpowered turret warning, active factory progress bar.
+    for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
+        const auto& b = me.buildings[std::size_t(i)];
+        if (!b.alive || b.state == 17 || (b.flags & (game::building_flags::kBuildup | game::building_flags::kSelling | 0x100000)))
+            continue;
+        const auto& bt = T.buildings[b.type];
+        const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
+        const float cy = b.tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
+        float sx = 0, sy = 0;
+        if (!projectWorld(cx, cy, sx, sy)) continue;
+        if (sx < -40 || sx > float(viewW_) + 40 || sy < -40 || sy > float(viewH_) + 40) continue;
+
+        if (b.flags & game::building_flags::kRepairing) {
+            const float r = skin_->px(6.5f);
+            const SDL_FRect pill{std::round(sx - r), std::round(sy - r), std::round(2 * r), std::round(2 * r)};
+            skin_->fill(pill, render::Colour{16, 26, 14, Uint8(170 + 55 * pulse)});
+            skin_->outline(pill, render::Colour{120, 245, 110, Uint8(160 + 85 * pulse)}, std::max(1.0f, skin_->px(1.0f)));
+            const float arm = skin_->px(3.5f), th = std::max(2.0f, skin_->px(1.8f));
+            skin_->fill({std::round(sx - arm), std::round(sy - th * 0.5f), std::round(2 * arm), std::round(th)},
+                        render::Colour{150, 255, 130, 245});
+            skin_->fill({std::round(sx - th * 0.5f), std::round(sy - arm), std::round(th), std::round(2 * arm)},
+                        render::Colour{150, 255, 130, 245});
+        } else if (lowPower && bt.specialBehavior == game::building_behaviour::kTurret && bt.powerConsumption > 0) {
+            const float ts = skin_->ts() * 0.95f;
+            const char* mark = "!";
+            const float tw = skin_->textW(mark, ts, true), th = skin_->textH(ts);
+            const float bw = std::max(th, tw + skin_->px(6));
+            const SDL_FRect badge{std::round(sx - bw * 0.5f), std::round(sy - th * 0.5f), std::round(bw), std::round(th)};
+            skin_->fill(badge, render::Colour{52, 16, 10, Uint8(180 + 60 * pulse)});
+            skin_->outline(badge, render::Colour{255, 110, 68, Uint8(150 + 100 * pulse)}, std::max(1.0f, skin_->px(1.0f)));
+            skin_->label(mark, badge.x + (bw - tw) * 0.5f, badge.y, render::Colour{255, 210, 120, 255}, ts, true);
+        }
+
+        // Slim production progress bar on the active primary factory / construction yard.
+        if (b.flags & 0x80) {
+            float prog = -1.0f;
+            if (bt.specialBehavior == game::building_behaviour::kConstructionYard && bq.active && !bq.ready) {
+                prog = bq.fraction;
+            } else {
+                for (const auto& q : uqs) {
+                    if (!q.active || q.ready) continue;
+                    const auto& ut = T.units[q.type];
+                    if (ut.prereq1BuildingGroup == bt.buildingGroup) {
+                        prog = q.fraction;
+                        break;
+                    }
+                }
+            }
+            if (prog >= 0.0f) {
+                const float bw = skin_->px(28.0f), bh = std::max(2.0f, skin_->px(2.5f));
+                const SDL_FRect bar{std::round(sx - bw * 0.5f), std::round(sy + skin_->px(10.0f)), std::round(bw), std::round(bh)};
+                skin_->fill({bar.x - 1, bar.y - 1, bar.w + 2, bar.h + 2}, render::Colour{0, 0, 0, 175});
+                const render::Colour ac = skin_->accent();
+                skin_->fill({bar.x, bar.y, std::round(bar.w * std::clamp(prog, 0.0f, 1.0f)), bar.h},
+                            render::Colour{ac.r, ac.g, ac.b, 235});
+            }
+        }
+    }
+
+    // Sell mode: show exact +$XXX refund pill next to the cursor when hovering an own sellable building.
+    if (cursorMode_ == 3 && mouseX_ >= 0 && mouseX_ < viewW_ && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
+        float wx = 0, wy = 0;
+        screenToWorld(mouseX_, mouseY_, wx, wy, false);
+        const int tx = int(std::floor(wx / 32.0f)), ty = int(std::floor(wy / 32.0f));
+        int bs = -1, bi = -1;
+        if (const game::Building* b = world.buildingAt(tx, ty, bs, bi);
+            b && bs == playerSide_ && !(b->flags & (game::building_flags::kBuildup | game::building_flags::kSelling | game::building_flags::kSold))) {
+            std::uint32_t v = world.buildingCost(b->type, 0, bs);
+            if (T.buildings[b->type].specialBehavior == game::building_behaviour::kRefinery) {
+                const int harvType = T.groupIds[game::group_ids::kHarvester];
+                const std::uint32_t hc = world.unitCost(harvType, bs);
+                v = v > hc ? v - hc : 0;
+            }
+            const int refund = int(v >> 1);
+            if (refund > 0) {
+                const std::string tag = "+$" + std::to_string(refund);
+                const float ts = skin_->ts() * 1.05f;
+                const float tw = skin_->textW(tag, ts, true), th = skin_->textH(ts);
+                const float pad = skin_->px(4.0f);
+                const float px = std::clamp(mouseX_ + skin_->px(12.0f), 4.0f, std::max(4.0f, float(viewW_) - tw - 2 * pad - 4.0f));
+                const float py = std::max(4.0f, mouseY_ - th - 2 * pad - skin_->px(8.0f));
+                const SDL_FRect box{std::round(px), std::round(py), std::round(tw + 2 * pad), std::round(th + 2 * pad)};
+                skin_->fill(box, render::Colour{24, 18, 10, 232});
+                skin_->outline(box, render::UiSkin::kGold, std::max(1.0f, skin_->px(1.0f)));
+                skin_->label(tag, box.x + pad, box.y + pad, render::UiSkin::kGood, ts, true);
+            }
+        }
+    }
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -5064,6 +5172,7 @@ void Session::renderFrame(Ui& ui) {
     if (!paused_) orderFeedback_.update(frameDt);
     drawWeaponRanges(world, cam);
     drawSuperweaponReticle(cam);
+    drawStatusOverlays(world, cam);
     drawOffscreenThreat(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain

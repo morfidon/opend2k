@@ -346,6 +346,7 @@ private:
     void drawWeaponRanges(const game::World& world, const render::Camera& cam);
     void drawSuperweaponReticle(const render::Camera& cam);
     void drawOffscreenThreat(const render::Camera& cam);
+    void drawStatusOverlays(const game::World& world, const render::Camera& cam);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)
