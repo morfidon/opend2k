@@ -4702,7 +4702,7 @@ void Session::drawKillPopups(const game::World& world, const render::Camera& cam
             sy = (p.y - cam.y) * cam.zoom;
         }
         if (sx < -30 || sx > float(viewW_) + 30 || sy < -30 || sy > float(viewH_) + 30) continue;
-        if (world.outsideSight(int(p.x), int(p.y))) continue;
+        if (world.outsideSight(int(p.x) >> 5, int(p.y) >> 5)) continue;  // (cells)
         const float t = float(nowMs - p.ms) / 1300.0f;
         const float rise = skin_->px(6.0f) + skin_->px(16.0f) * (1.0f - (1.0f - t) * (1.0f - t));
         const float a = t < 0.65f ? 1.0f : std::clamp((1.0f - t) / 0.35f, 0.0f, 1.0f);
@@ -4731,7 +4731,7 @@ void Session::drawWormWarnings(const game::World& world, const render::Camera& c
             const auto& w = side.units[std::size_t(i)];
             if (!w.alive || w.type < 0 || T.units[w.type].specialBehavior != game::behaviour::kSandworm) continue;
             if (w.state != game::UnitState::Wandering || (w.flags & game::unit_flags::kCloaked)) continue;  // (deep: no wake)
-            if (world.shroudOf(playerSide_, w.blockFromX, w.blockFromY) != 0 || world.outsideSight(game::fixToPixel(w.posX), game::fixToPixel(w.posY)))
+            if (world.shroudOf(playerSide_, w.blockFromX, w.blockFromY) != 0 || world.outsideSight(w.blockFromX, w.blockFromY))
                 continue;
             const float wx = float(game::fixToPixel(w.posX)), wy = float(game::fixToPixel(w.posY));
             const float dist = std::hypot(float(w.targetX) * 32 + 16 - wx, float(w.targetY) * 32 + 16 - wy) / 32.0f;
