@@ -63,19 +63,45 @@ void drawRallyPoint(SDL_Renderer* r, const game::World& w, int side,
     const SDL_FPoint c = factoryCentre(w, b);
     SDL_FPoint a{}, p{};
     if (!project(c.x, c.y, a.x, a.y) || !project(tx * 32.0f + 16, ty * 32.0f + 24, p.x, p.y)) return;
-    // Dashed line factory -> point (dark outline under a light dash).
-    const float dx = p.x - a.x, dy = p.y - a.y, len = std::sqrt(dx * dx + dy * dy);
-    const float dash = 6 * std::max(1.0f, zoom);
-    for (float d = 0; d < len; d += 2 * dash) {
-        const float e = std::min(len, d + dash);
-        const SDL_FPoint s0{a.x + dx * d / len, a.y + dy * d / len}, s1{a.x + dx * e / len, a.y + dy * e / len};
-        SDL_SetRenderDrawColor(r, 0, 0, 0, 150);
-        SDL_RenderLine(r, s0.x + 1, s0.y + 1, s1.x + 1, s1.y + 1);
-        SDL_SetRenderDrawColor(r, 255, 226, 150, 220);
-        SDL_RenderLine(r, s0.x, s0.y, s1.x, s1.y);
-    }
-    // Flag: pole with a pennant, on a small ground ring.
+    // Animated dashed line factory -> point (clipped to viewport, dark outline under a light dash).
+    const Uint64 nowMs = SDL_GetTicks();
+    const float dx = p.x - a.x, dy = p.y - a.y, len = std::hypot(dx, dy);
     const float k = std::max(1.0f, zoom);
+    if (len >= 2.0f && std::isfinite(len)) {
+        int outW = 0, outH = 0;
+        SDL_GetCurrentRenderOutputSize(r, &outW, &outH);
+        const float maxX = float(std::max(1, outW)) + 24.0f, maxY = float(std::max(1, outH)) + 24.0f;
+        float t0 = 0.0f, t1 = 1.0f;
+        auto clipEdge = [&](float pv, float qv) {
+            if (pv == 0.0f) return qv >= 0.0f;
+            const float u = qv / pv;
+            if (pv < 0.0f) { if (u > t1) return false; if (u > t0) t0 = u; }
+            else { if (u < t0) return false; if (u < t1) t1 = u; }
+            return true;
+        };
+        if (clipEdge(-dx, a.x + 24.0f) && clipEdge(dx, maxX - a.x) && clipEdge(-dy, a.y + 24.0f) && clipEdge(dy, maxY - a.y) && t1 > t0) {
+            const float ux = dx / len, uy = dy / len;
+            const float dash = 6.0f * k, period = 2.0f * dash;
+            const float phase = std::fmod(float(nowMs) * 0.04f * k, period);
+            const float visStart = t0 * len, visEnd = t1 * len;
+            const float baseD = phase + std::floor((visStart - phase) / period) * period;
+            const int maxSteps = std::min(1024, int(std::ceil((visEnd - baseD) / period)) + 1);
+            for (int step = 0; step < maxSteps; ++step) {
+                const float d = baseD + float(step) * period;
+                if (d >= visEnd) break;
+                const float d0 = std::max(visStart, d), d1 = std::min(visEnd, d + dash);
+                if (d1 <= d0) continue;
+                const SDL_FPoint s0{a.x + ux * d0, a.y + uy * d0}, s1{a.x + ux * d1, a.y + uy * d1};
+                SDL_SetRenderDrawColor(r, 0, 0, 0, 150);
+                SDL_RenderLine(r, s0.x + 1, s0.y + 1, s1.x + 1, s1.y + 1);
+                SDL_SetRenderDrawColor(r, 255, 226, 150, 220);
+                SDL_RenderLine(r, s0.x, s0.y, s1.x, s1.y);
+            }
+        }
+    }
+    // Flag: pole with a wind-animated pennant, on a gently pulsing ground ring.
+    const float wave = std::sin(float(nowMs) * 0.008f) * 2.2f * k;
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.006f);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
     SDL_FRect pole{p.x - 1 * k + 1, p.y - 20 * k + 1, 2 * k, 20 * k};
     SDL_RenderFillRect(r, &pole);
@@ -84,11 +110,12 @@ void drawRallyPoint(SDL_Renderer* r, const game::World& w, int side,
     SDL_RenderFillRect(r, &pole);
     const SDL_FColor fc{0.94f, 0.66f, 0.2f, 1};
     const SDL_Vertex v[3] = {{{p.x + 1 * k, p.y - 20 * k}, fc, {0, 0}},
-                             {{p.x + 13 * k, p.y - 15 * k}, fc, {0, 0}},
+                             {{p.x + 13 * k + wave * 0.35f, p.y - 15 * k + wave}, fc, {0, 0}},
                              {{p.x + 1 * k, p.y - 10 * k}, fc, {0, 0}}};
     SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
-    SDL_SetRenderDrawColor(r, 255, 226, 150, 200);
-    const SDL_FRect ring{p.x - 6 * k, p.y - 2 * k, 12 * k, 4 * k};
+    const float rw = (6.0f + 1.5f * pulse) * k, rh = (2.0f + 0.5f * pulse) * k;
+    SDL_SetRenderDrawColor(r, 255, 226, 150, Uint8(165 + 75 * pulse));
+    const SDL_FRect ring{p.x - rw, p.y - rh, 2 * rw, 2 * rh};
     SDL_RenderRect(r, &ring);
 }
 
