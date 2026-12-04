@@ -635,6 +635,9 @@ private:
     int placingType_ = -1;  // building type being placed (cursor footprint), -1 = none
     int groupFlashGrp_ = -1;
     Uint64 groupFlashMs_ = 0;
+    std::array<std::int64_t, 10> groupLastHp_{};
+    std::array<int, 10> groupLastCount_{};
+    std::array<Uint64, 10> groupHitMs_{};
     struct PlacementFlash {
         int tx = 0, ty = 0;
         std::uint32_t mask = 0;

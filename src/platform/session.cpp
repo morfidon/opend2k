@@ -2477,9 +2477,13 @@ int Session::controlGroupAt(float x, float y) const {
 void Session::drawControlGroups() {
     groupCards_.fill({});
     if (replay_) return;
-    struct Group { int type = -1, count = 0, selected = 0; };
+    struct Group {
+        int type = -1, count = 0, selected = 0;
+        std::int64_t hp = 0, hpMax = 0;
+    };
     std::array<Group, 10> groups{};
     const auto& owner = world_->sides()[playerSide_];
+    const auto& T = world_->rules().templates->bin;
     int selected = 0;
     for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
         const auto& u = owner.units[i];
@@ -2491,17 +2495,29 @@ void Session::drawControlGroups() {
         if (!g.count) g.type = u.type;
         ++g.count;
         g.selected += u.selected;
+        g.hp += std::max(0, int(u.health));
+        g.hpMax += std::max(1, int(T.units[u.type].hitPoints));
     }
     if (selected)
         for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i))
             if (owner.buildings[i].selected) { ++selected; break; }
 
+    const Uint64 nowMs = SDL_GetTicks();
     const float pad = skin_->px(4), width = skin_->px(43), height = skin_->px(26);
     const int columns = std::max(1, int((viewW_ - pad) / (width + pad)));
     int slot = 0;
     for (int i = 0; i < int(groups.size()); ++i) {
         const auto& g = groups[i];
-        if (!g.count) continue;
+        if (!g.count) {
+            groupLastCount_[i] = 0;
+            groupLastHp_[i] = 0;
+            continue;
+        }
+        if (groupLastCount_[i] > 0 && (g.hp < groupLastHp_[i] || g.count < groupLastCount_[i]))
+            groupHitMs_[i] = nowMs;
+        groupLastCount_[i] = g.count;
+        groupLastHp_[i] = g.hp;
+
         auto& rect = groupCards_[i];
         rect = {pad + (slot % columns) * (width + pad), outH_ - (1 + slot / columns) * (height + pad), width, height};
         ++slot;
@@ -2511,15 +2527,32 @@ void Session::drawControlGroups() {
         const auto inner = skin_->bezelInner(rect);
         skin_->sprite(iconSprites_->get(data_->templates.firstUnitIconFrame + g.type, owner.house), inner);
         skin_->bezelOver(rect, state);
+        // Slim average HP bar along the bottom edge of the group card.
+        if (g.hpMax > 0) {
+            const float frac = std::clamp(float(double(g.hp) / double(g.hpMax)), 0.0f, 1.0f);
+            const float bh = std::max(2.0f, skin_->px(2.0f));
+            const SDL_FRect bar{inner.x, inner.y + inner.h - bh, inner.w, bh};
+            skin_->fill(bar, render::Colour{0, 0, 0, 185});
+            const render::Colour hc = frac > 0.5f ? render::Colour{50, 225, 70, 240}
+                                    : frac > 0.25f ? render::Colour{245, 200, 50, 240}
+                                                   : render::Colour{240, 55, 40, 240};
+            skin_->fill({bar.x, bar.y, std::round(bar.w * frac), bar.h}, hc);
+        }
         auto badge = [&](const std::string& text, bool left) {
             const float scale = skin_->ts(), w = skin_->textW(text, scale, true), h = skin_->textH(scale);
-            const float x = left ? inner.x : inner.x + inner.w - w, y = left ? inner.y : inner.y + inner.h - h;
+            const float x = left ? inner.x : inner.x + inner.w - w, y = left ? inner.y : inner.y + inner.h - h - skin_->px(2.0f);
             skin_->fill({x, y, w, h}, {18, 12, 8, 225});
             skin_->label(text, x, y, left ? render::UiSkin::kGold : render::UiSkin::kSand, scale, true);
         };
         badge(std::to_string((i + 1) % 10), true);
         badge(std::to_string(g.count), false);
         if (active) skin_->outline(rect, render::UiSkin::kGold, skin_->px(1.5f));
+        if (groupHitMs_[i] > 0 && nowMs >= groupHitMs_[i] && nowMs - groupHitMs_[i] < 2400) {
+            const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.015f);
+            const float fade = 1.0f - float(nowMs - groupHitMs_[i]) / 2400.0f;
+            skin_->outline(rect, render::Colour{255, 72, 52, Uint8(std::clamp(int((120 + 135 * pulse) * fade), 0, 255))},
+                           std::max(1.5f, skin_->px(1.8f)));
+        }
     }
 }
 
@@ -2527,6 +2560,11 @@ void Session::controlGroup(int grp, bool assign) {
     groupFlashGrp_ = grp;
     groupFlashMs_ = SDL_GetTicks();
     if (assign) {
+        if (grp >= 1 && grp <= 10) {
+            groupLastCount_[grp - 1] = 0;
+            groupLastHp_[grp - 1] = 0;
+            groupHitMs_[grp - 1] = 0;
+        }
         groups_.assign(*world_, playerSide_, grp);
         return;
     }
