@@ -667,6 +667,12 @@ private:
         std::uint32_t mask = 0;
         Uint64 sinceMs = 0;
     } placementFlash_;
+    struct WallStamp {
+        int tx = 0, ty = 0;
+        bool placedNow = false;
+        Uint64 sinceMs = 0;
+    };
+    std::vector<WallStamp> wallStamps_;
     struct LogLine {
         std::string text;
         std::uint32_t until;

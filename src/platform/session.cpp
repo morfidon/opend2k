@@ -807,7 +807,14 @@ void Session::finishWallLine(int x1, int y1) {
     }
     for (int i = 0; i < int(line.size()); ++i)
         if (i != placed) world.orderBuildPlan(side, type, line[std::size_t(i)].first, line[std::size_t(i)].second, true, true);
-    placementFlash_ = {line[std::size_t(placed)].first, std::max(1, line[std::size_t(placed)].second), 1u, SDL_GetTicks()};
+    const Uint64 stampNow = SDL_GetTicks();
+    placementFlash_ = {line[std::size_t(placed)].first, std::max(1, line[std::size_t(placed)].second), 1u, stampNow};
+    wallStamps_.clear();
+    wallStamps_.reserve(line.size());
+    for (int i = 0; i < int(line.size()); ++i) {
+        const Uint64 delay = Uint64(std::min(i, 24)) * 36u;
+        wallStamps_.push_back({line[std::size_t(i)].first, std::max(1, line[std::size_t(i)].second), i == placed, stampNow + delay});
+    }
     placingType_ = -1;
 }
 
@@ -5550,10 +5557,14 @@ void Session::drawPlacement(const game::World& world) {
             const float u = elapsed / 320.0f;
             const float a = (1.0f - u) * (1.0f - u);
             const float expand = u * 4.0f;
+            int minX = 16, minY = 16, maxX = -1, maxY = -1;
             for (int i = 0; i < 16; ++i) {
                 if (!((placementFlash_.mask >> i) & 1)) continue;
-                const float tx = (placementFlash_.tx + i % 4) * 32.0f;
-                const float ty = (placementFlash_.ty + i / 4) * 32.0f;
+                const int cx = i % 4, cy = i / 4;
+                minX = std::min(minX, cx); minY = std::min(minY, cy);
+                maxX = std::max(maxX, cx); maxY = std::max(maxY, cy);
+                const float tx = (placementFlash_.tx + cx) * 32.0f;
+                const float ty = (placementFlash_.ty + cy) * 32.0f;
                 if (view3d()) {
                     view3d()->fillGroundRect(tx - expand, ty - expand, tx + 32 + expand, ty + 32 + expand,
                                              SDL_FColor{0.55f, 1.0f, 0.62f, 0.32f * a},
@@ -5569,8 +5580,58 @@ void Session::drawPlacement(const game::World& world) {
                     SDL_RenderRect(r_, &rc);
                 }
             }
+            // Outer perimeter shockwave expanding smoothly from the placed footprint.
+            if (maxX >= minX && maxY >= minY) {
+                const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+                const float shock = ease * 10.0f;
+                const float x0 = (placementFlash_.tx + minX) * 32.0f - shock;
+                const float y0 = (placementFlash_.ty + minY) * 32.0f - shock;
+                const float x1 = (placementFlash_.tx + maxX + 1) * 32.0f + shock;
+                const float y1 = (placementFlash_.ty + maxY + 1) * 32.0f + shock;
+                if (view3d()) {
+                    view3d()->fillGroundRect(x0, y0, x1, y1, SDL_FColor{1.0f, 0.94f, 0.72f, 0.0f},
+                                             SDL_FColor{1.0f, 0.95f, 0.72f, 0.9f * a});
+                } else {
+                    const SDL_FRect orc{std::round((x0 - camX) * cam_.zoom), std::round((y0 - camY) * cam_.zoom),
+                                        std::round((x1 - x0) * cam_.zoom), std::round((y1 - y0) * cam_.zoom)};
+                    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                    SDL_SetRenderDrawColor(r_, 255, 242, 184, Uint8(std::clamp(int(a * 230.0f), 0, 230)));
+                    SDL_RenderRect(r_, &orc);
+                }
+            }
         } else {
             placementFlash_.mask = 0;
+        }
+    }
+    // Cascading domino stamp along a newly laid wall line (Enhanced / 3D).
+    if (!classicUi() && !wallStamps_.empty()) {
+        constexpr Uint64 kStampLife = 260;
+        wallStamps_.erase(
+            std::remove_if(wallStamps_.begin(), wallStamps_.end(),
+                           [nowMs](const WallStamp& s) { return nowMs >= s.sinceMs && nowMs - s.sinceMs >= kStampLife; }),
+            wallStamps_.end());
+        for (const auto& s : wallStamps_) {
+            if (nowMs < s.sinceMs) continue;
+            const float u = float(nowMs - s.sinceMs) / float(kStampLife);
+            const float a = (1.0f - u) * (1.0f - u);
+            const float exp = (1.0f - (1.0f - u) * (1.0f - u)) * 5.0f;
+            const float tx = s.tx * 32.0f, ty = s.ty * 32.0f;
+            if (view3d()) {
+                const SDL_FColor fc = s.placedNow ? SDL_FColor{0.45f, 1.0f, 0.55f, 0.35f * a}
+                                                  : SDL_FColor{0.55f, 0.82f, 1.0f, 0.30f * a};
+                view3d()->fillGroundRect(tx - exp, ty - exp, tx + 32 + exp, ty + 32 + exp, fc,
+                                         SDL_FColor{0.95f, 0.98f, 1.0f, 0.85f * a});
+            } else {
+                const float ex = exp * cam_.zoom;
+                const SDL_FRect rc{std::round((tx - camX) * cam_.zoom - ex), std::round((ty - camY) * cam_.zoom - ex),
+                                   32 * cam_.zoom + 2 * ex, 32 * cam_.zoom + 2 * ex};
+                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                if (s.placedNow) SDL_SetRenderDrawColor(r_, 120, 255, 145, Uint8(std::clamp(int(a * 110.0f), 0, 110)));
+                else SDL_SetRenderDrawColor(r_, 140, 210, 255, Uint8(std::clamp(int(a * 95.0f), 0, 95)));
+                SDL_RenderFillRect(r_, &rc);
+                SDL_SetRenderDrawColor(r_, 240, 248, 255, Uint8(std::clamp(int(a * 225.0f), 0, 225)));
+                SDL_RenderRect(r_, &rc);
+            }
         }
     }
     if (placingType_ < 0) wallDrag_ = false;
@@ -5578,10 +5639,10 @@ void Session::drawPlacement(const game::World& world) {
     const GameData& g = *data_;
     const auto [px, py] = placementTile(mouseX_, mouseY_);
     if (wallDrag_) {  // wall lines (not original): the first cell that fits now green, the rest planned (blue)
-        const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.008f);
         bool first = true;
         int n = 0;
         for (const auto& [cx, cy] : wallLine(px, py)) {
+            const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.01f - float(n) * 0.55f);
             const bool now = first && world.canPlaceBuilding(playerSide_, placingType_, cx, cy);
             if (now) first = false;
             ++n;
