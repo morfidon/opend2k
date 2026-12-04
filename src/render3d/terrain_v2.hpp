@@ -299,6 +299,8 @@ private:
     SDL_GPUBuffer* viewVB_ = nullptr;
     SDL_GPUBuffer* shadowVB_ = nullptr;
     std::uint32_t viewCap_ = 0, shadowCap_ = 0;
+    SDL_GPUTransferBuffer* cullTB_ = nullptr;
+    Uint32 cullTBCap_ = 0;
     RockSet viewSet_, shadowSet_;
     bool culled_ = false, culledShadow_ = false, cullUpload_ = false;
     void uploadCulled(SDL_GPUCommandBuffer* cmd);

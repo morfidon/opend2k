@@ -2481,15 +2481,17 @@ void Renderer3D::render(const game::World& w, const CameraPose& want, int viewW,
             clutter_->refreshBeyond(surround_);
         }
     }
-    // Tile indices (spice fields, concrete, rubble change tiles during play).
-    const int tileCount = atlas_ ? atlas_->tileCount() : 0;
-    for (int y = 0; y < w.height(); ++y)
-        for (int x = 0; x < w.width(); ++x) {
-            int tile = w.cell(x, y).tile;
-            if (tile >= tileCount) tile = 0;
-            std::uint16_t& old = tileMapCpu_[std::size_t(y) * w.width() + x];
-            if (old != tile) { old = std::uint16_t(tile); tileMapDirty_ = true; }
-        }
+    // Tile indices (spice fields, concrete, rubble change tiles during play). Unused in Designed/Reimagined mode.
+    if (!designed) {
+        const int tileCount = atlas_ ? atlas_->tileCount() : 0;
+        for (int y = 0; y < w.height(); ++y)
+            for (int x = 0; x < w.width(); ++x) {
+                int tile = w.cell(x, y).tile;
+                if (tile >= tileCount) tile = 0;
+                std::uint16_t& old = tileMapCpu_[std::size_t(y) * w.width() + x];
+                if (old != tile) { old = std::uint16_t(tile); tileMapDirty_ = true; }
+            }
+    }
 
     // Camera: the look-at height is the mean terrain height around the centre (no bobbing over
     // single cliffs).
@@ -2863,7 +2865,7 @@ void Renderer3D::render(const game::World& w, const CameraPose& want, int viewW,
         if (surroundVB_) upload(cp, sv.data(), Uint32(sv.size() * sizeof(TerrainVertex)), surroundVB_);
         surroundNew_ = surroundDirty_ = false;
     }
-    if (tileMapDirty_ && tileMap_) {
+    if (!designed && tileMapDirty_ && tileMap_) {
         tileMapDirty_ = false;
         const std::vector<float> idx(tileMapCpu_.begin(), tileMapCpu_.end());
         uploadTex(cp, idx.data(), Uint32(idx.size() * 4), tileMap_, w.width(), w.height());
@@ -3152,10 +3154,12 @@ void Renderer3D::render(const game::World& w, const CameraPose& want, int viewW,
     // from the camera (terrain, rocks, models through their depth-only pipelines), the occlusion from it and its
     // blur; the scene pass's lit shaders then scale their sky light by it (PointLightsU::ssao).
     for (float& v : lightsU_.ssao) v = 0;
+    bool ssaoDepthReady = false;
     if (ssaoWanted_ && terrainDepthPipe_ && terrainVB_ && terrainIB_) {
         if (!ssao_) ssao_ = std::make_unique<Ssao>(dev_);
         if (ssao_->ensure(tw_, th_, shadowFmt_)) {
             if (viewDepthPass(ssao_->depth())) {
+                ssaoDepthReady = true;
                 Ssao::Params sp;
                 sp.tanY = float(cam_.viewH()) * 0.5f / cam_.pixelsPerUnit(1.0f);
                 sp.tanX = sp.tanY * float(cam_.viewW()) / float(std::max(1, cam_.viewH()));
@@ -3394,42 +3398,47 @@ void Renderer3D::render(const game::World& w, const CameraPose& want, int viewW,
     // of the scene (terrain, rocks, models through their depth-only pipelines from the camera), the puffs on a
     // half-size colour target, then blended over the resolved scene (CinematicFx::composite).
     if (pass && cine_ && cinematic && cine_->halfActiveThisFrame()) {
+        // Reuse the half-res camera depth buffer already rendered for SSAO (enable_depth_write is false
+        // for cinematic particles), avoiding a 4th full-scene geometry rasterization per frame.
+        const bool reuseSsaoDepth = ssaoDepthReady && ssao_ && ssao_->depth();
         SDL_GPUColorTargetInfo hc{};
         hc.texture = cine_->halfColor();
         hc.clear_color = SDL_FColor{0, 0, 0, 0};
         hc.load_op = SDL_GPU_LOADOP_CLEAR;
         hc.store_op = SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo hd{};
-        hd.texture = cine_->halfDepth();
+        hd.texture = reuseSsaoDepth ? ssao_->depth() : cine_->halfDepth();
         hd.clear_depth = 1;
-        hd.load_op = SDL_GPU_LOADOP_CLEAR;
-        hd.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        hd.load_op = reuseSsaoDepth ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
+        hd.store_op = reuseSsaoDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
         hd.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         hd.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         if (SDL_GPURenderPass* hp = SDL_BeginGPURenderPass(cmd, &hc, 1, &hd)) {
             const SDL_GPUViewport hv{0, 0, float(rw) * 0.5f, float(rh) * 0.5f, 0, 1};
             SDL_SetGPUViewport(hp, &hv);
-            SDL_BindGPUGraphicsPipeline(hp, terrainViewDepthPipe_ ? terrainViewDepthPipe_ : terrainDepthPipe_);  // exact camera depth (no shadow bias)
-            TerrainVU hvu;
-            std::memcpy(hvu.viewProj, vp.m, sizeof hvu.viewProj);
-            SDL_PushGPUVertexUniformData(cmd, 0, &hvu, sizeof hvu);
-            SDL_GPUBufferBinding hvb{terrainVB_, 0};
-            SDL_BindGPUVertexBuffers(hp, 0, &hvb, 1);
-            SDL_GPUBufferBinding hib{terrainIB_, 0};
-            SDL_BindGPUIndexBuffer(hp, &hib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-            SDL_DrawGPUIndexedPrimitives(hp, terrainIndexCount_, 1, 0, 0, 0);
-            ++drawCalls_;
-            if (designed) drawCalls_ += designed_->drawShadow(hp, cmd, vp, shadowFmt_, designed_->viewRocks(), false);
-            if (drawModels) {
-                // Only the models round the smoke (a margin for their size and for tall ones in front of it).
-                ModelFrame hmf = mf;
-                hmf.lightViewProj = vp;
-                hmf.shadowFormat = shadowFmt_;
-                const float* hb = cine_->halfBounds();
-                const float m = 96;
-                hmf.depthCull[0] = hb[0] - m, hmf.depthCull[1] = hb[1] - m, hmf.depthCull[2] = hb[2] + m, hmf.depthCull[3] = hb[3] + m;
-                hmf.depthBias = false;  // seen from the camera: exact (the bias let smoke behind a tank show on its sides)
-                drawCalls_ += models_->drawShadowDepth(hp, cmd, hmf);
+            if (!reuseSsaoDepth) {
+                SDL_BindGPUGraphicsPipeline(hp, terrainViewDepthPipe_ ? terrainViewDepthPipe_ : terrainDepthPipe_);  // exact camera depth (no shadow bias)
+                TerrainVU hvu;
+                std::memcpy(hvu.viewProj, vp.m, sizeof hvu.viewProj);
+                SDL_PushGPUVertexUniformData(cmd, 0, &hvu, sizeof hvu);
+                SDL_GPUBufferBinding hvb{terrainVB_, 0};
+                SDL_BindGPUVertexBuffers(hp, 0, &hvb, 1);
+                SDL_GPUBufferBinding hib{terrainIB_, 0};
+                SDL_BindGPUIndexBuffer(hp, &hib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                SDL_DrawGPUIndexedPrimitives(hp, terrainIndexCount_, 1, 0, 0, 0);
+                ++drawCalls_;
+                if (designed) drawCalls_ += designed_->drawShadow(hp, cmd, vp, shadowFmt_, designed_->viewRocks(), false);
+                if (drawModels) {
+                    // Only the models round the smoke (a margin for their size and for tall ones in front of it).
+                    ModelFrame hmf = mf;
+                    hmf.lightViewProj = vp;
+                    hmf.shadowFormat = shadowFmt_;
+                    const float* hb = cine_->halfBounds();
+                    const float m = 96;
+                    hmf.depthCull[0] = hb[0] - m, hmf.depthCull[1] = hb[1] - m, hmf.depthCull[2] = hb[2] + m, hmf.depthCull[3] = hb[3] + m;
+                    hmf.depthBias = false;  // seen from the camera: exact (the bias let smoke behind a tank show on its sides)
+                    drawCalls_ += models_->drawShadowDepth(hp, cmd, hmf);
+                }
             }
             drawCalls_ += cine_->drawHalf(hp, cmd, cf);
             SDL_EndGPURenderPass(hp);

@@ -234,6 +234,7 @@ bool DesignedTerrain::ensurePhoto() {
 }
 
 DesignedTerrain::~DesignedTerrain() {
+    if (cullTB_) SDL_ReleaseGPUTransferBuffer(dev_, cullTB_);
     for (SDL_GPUBuffer* b : {viewVB_, shadowVB_})
         if (b) SDL_ReleaseGPUBuffer(dev_, b);
     for (SDL_GPUTexture* t : {albedoArr_, normalArr_, rockArr_, splatATex_, splatBTex_, spiceTex_, guideTex_})
@@ -1313,12 +1314,17 @@ void DesignedTerrain::uploadCulled(SDL_GPUCommandBuffer* cmd) {
     if (!viewVB_ && culled_) culled_ = false;
     if (!shadowVB_ && culledShadow_) culledShadow_ = false;
     if (total == 0) return;
-    SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, total, 0};
-    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev_, &tbi);
-    auto* p = tb ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, tb, false)) : nullptr;
+    if (!cullTB_ || total > cullTBCap_) {
+        if (cullTB_) SDL_ReleaseGPUTransferBuffer(dev_, cullTB_);
+        Uint32 cap = std::max<Uint32>(4096, cullTBCap_);
+        while (cap < total) cap *= 2;
+        SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, cap, 0};
+        cullTB_ = SDL_CreateGPUTransferBuffer(dev_, &tbi);
+        cullTBCap_ = cullTB_ ? cap : 0;
+    }
+    auto* p = cullTB_ ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, cullTB_, true)) : nullptr;
     if (!p) {
         culled_ = culledShadow_ = false;  // draw them all
-        if (tb) SDL_ReleaseGPUTransferBuffer(dev_, tb);
         return;
     }
     Uint32 off = 0;
@@ -1327,19 +1333,18 @@ void DesignedTerrain::uploadCulled(SDL_GPUCommandBuffer* cmd) {
             std::memcpy(p + off, j.v->data(), j.v->size() * sizeof(RockInst));
             off += Uint32(j.v->size() * sizeof(RockInst));
         }
-    SDL_UnmapGPUTransferBuffer(dev_, tb);
+    SDL_UnmapGPUTransferBuffer(dev_, cullTB_);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     off = 0;
     for (Job& j : jobs)
         if (j.on && !j.v->empty() && *j.vb) {
             const Uint32 bytes = Uint32(j.v->size() * sizeof(RockInst));
-            SDL_GPUTransferBufferLocation src{tb, off};
+            SDL_GPUTransferBufferLocation src{cullTB_, off};
             SDL_GPUBufferRegion reg{*j.vb, 0, bytes};
-            SDL_UploadToGPUBuffer(cp, &src, &reg, false);
+            SDL_UploadToGPUBuffer(cp, &src, &reg, true);
             off += bytes;
         }
     SDL_EndGPUCopyPass(cp);
-    SDL_ReleaseGPUTransferBuffer(dev_, tb);
 }
 
 void DesignedTerrain::prepare(SDL_GPUCommandBuffer* cmd) {
