@@ -348,6 +348,7 @@ private:
     void drawOffscreenThreat(const render::Camera& cam);
     void drawStatusOverlays(const game::World& world, const render::Camera& cam);
     void drawIdleHarvesterBadge(const game::World& world);
+    void drawHoverInfoPill(const game::World& world);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)
@@ -716,6 +717,8 @@ private:
     std::string toastText_;
     Uint64 toastSinceMs_ = 0;
     Uint64 toastUntilMs_ = 0;
+    std::uint64_t hoverInfoKey_ = 0;
+    Uint64 hoverInfoSinceMs_ = 0;
     render::RadarAlarm radarAlarm_;
     // Mouse interaction state: left = select (click or box), right = order (click) or pan (drag).
     bool dragging_ = false, rightMoved_ = false, leftDown_ = false, minimapDrag_ = false;

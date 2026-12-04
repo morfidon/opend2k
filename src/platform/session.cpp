@@ -4698,6 +4698,101 @@ void Session::drawIdleHarvesterBadge(const game::World& world) {
                  hot ? render::Colour{255, 242, 195, 255} : render::UiSkin::kWarn, ts, true);
 }
 
+void Session::drawHoverInfoPill(const game::World& world) {
+    if (classicUi() || phone_ || paused_ || !skin_ || !sidebar_ || cursorMode_ != 0 || placingType_ >= 0 || leftDown_ || dragging_) {
+        hoverInfoKey_ = 0;
+        return;
+    }
+    if (mouseX_ < 0 || mouseX_ >= viewW_ || mouseY_ < 0 || mouseY_ >= viewH_ || overUi(mouseX_, mouseY_) || beyondMap(mouseX_, mouseY_)) {
+        hoverInfoKey_ = 0;
+        return;
+    }
+    float wx = 0, wy = 0;
+    screenToWorld(mouseX_, mouseY_, wx, wy, true);
+    const int tx = int(std::floor(wx / 32.0f)), ty = int(std::floor(wy / 32.0f));
+    if (!world.inBounds(tx, ty) || world.outsideSight(tx, ty) ||
+        (mapRenderer_ && mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1)) {
+        hoverInfoKey_ = 0;
+        return;
+    }
+
+    std::string name;
+    int hp = 0, maxHp = 0, ownerSide = -1;
+    std::uint64_t key = 0;
+    int us = -1, ui = -1;
+    if (const game::Unit* u = world.unitAt(int(wx), int(wy), us, ui);
+        u && u->alive && u->state != game::UnitState::Dead && !(u->flags & game::unit_flags::kExcluded)) {
+        const bool cloaked = (u->flags & game::unit_flags::kCloaked) && world.diplomacy(world.viewSide(), us) != 0;
+        if (!cloaked) {
+            const auto& ut = world.rules().templates->bin.units[u->type];
+            name = sidebar_->unitName(world, u->type);
+            hp = std::max(0, int(u->health));
+            maxHp = std::max(1, int(ut.hitPoints));
+            ownerSide = us;
+            key = (1ull << 62) | (std::uint64_t(us & 0xFF) << 40) | (std::uint64_t(ui & 0xFFFF) << 24) | std::uint64_t(u->bornTick & 0xFFFFFFu);
+        }
+    }
+    if (key == 0) {
+        int bs = -1, bi = -1;
+        if (const game::Building* b = world.buildingAt(tx, ty, bs, bi);
+            b && b->alive && b->state != 17 && !(b->flags & 0x100000)) {
+            const auto& bt = world.rules().templates->bin.buildings[b->type];
+            if (bt.specialBehavior != game::building_behaviour::kConcrete && bt.hitPoints > 0) {
+                name = sidebar_->buildingName(world, b->type);
+                hp = std::max(0, int(b->health));
+                maxHp = int(bt.hitPoints);
+                ownerSide = bs;
+                key = (2ull << 62) | (std::uint64_t(bs & 0xFF) << 40) | (std::uint64_t(bi & 0xFFFF) << 24) | std::uint64_t(b->type & 0xFF);
+            }
+        }
+    }
+    if (key == 0 || name.empty()) {
+        hoverInfoKey_ = 0;
+        return;
+    }
+
+    const Uint64 nowMs = SDL_GetTicks();
+    if (key != hoverInfoKey_) {
+        hoverInfoKey_ = key;
+        hoverInfoSinceMs_ = nowMs;
+    }
+    const float elapsed = float(nowMs >= hoverInfoSinceMs_ ? nowMs - hoverInfoSinceMs_ : 0);
+    if (elapsed < 160.0f) return;  // brief hover delay prevents flicker during fast panning
+    const float fade = std::clamp((elapsed - 160.0f) / 110.0f, 0.0f, 1.0f);
+
+    const std::string hpLine = std::to_string(hp) + " / " + std::to_string(maxHp);
+    const float ts = skin_->ts() * 0.95f;
+    const float nw = skin_->textW(name, ts, true), hw = skin_->textW(hpLine, ts * 0.9f, false);
+    const float nh = skin_->textH(ts), hh = skin_->textH(ts * 0.9f);
+    const float pad = skin_->px(5.0f), barH = std::max(3.0f, skin_->px(3.0f));
+    const float boxW = std::max(std::max(nw, hw), skin_->px(78.0f)) + 2 * pad + skin_->px(3.0f);
+    const float boxH = nh + hh + barH + 2 * pad + skin_->px(4.0f);
+    const float px = std::clamp(mouseX_ + skin_->px(14.0f), 4.0f, std::max(4.0f, float(viewW_) - boxW - 4.0f));
+    const float py = std::clamp(mouseY_ + skin_->px(16.0f), 4.0f, std::max(4.0f, float(viewH_) - boxH - 4.0f));
+    const SDL_FRect box{std::round(px), std::round(py), std::round(boxW), std::round(boxH)};
+
+    const bool isOwn = ownerSide == world.viewSide();
+    const bool isAlly = !isOwn && world.diplomacy(world.viewSide(), ownerSide) == 0;
+    const render::Colour sideCol = isOwn ? render::Colour{90, 230, 110, Uint8(230 * fade)}
+                                 : isAlly ? render::Colour{95, 195, 255, Uint8(230 * fade)}
+                                          : render::Colour{245, 92, 74, Uint8(230 * fade)};
+
+    skin_->fill(box, render::Colour{22, 16, 11, Uint8(225 * fade)});
+    skin_->outline(box, render::Colour{170, 130, 76, Uint8(180 * fade)}, std::max(1.0f, skin_->px(0.8f)));
+    skin_->fill({box.x + 1, box.y + 1, std::max(2.0f, skin_->px(2.5f)), box.h - 2}, sideCol);
+
+    const float textX = box.x + pad + skin_->px(3.0f);
+    skin_->label(name, textX, box.y + pad, render::Colour{245, 224, 175, Uint8(255 * fade)}, ts, true);
+    const float frac = std::clamp(float(hp) / float(maxHp), 0.0f, 1.0f);
+    const SDL_FRect bar{textX, box.y + pad + nh + skin_->px(2.0f), box.w - (textX - box.x) - pad, barH};
+    skin_->fill(bar, render::Colour{0, 0, 0, Uint8(180 * fade)});
+    const render::Colour hc = frac > 0.5f ? render::Colour{50, 225, 70, Uint8(240 * fade)}
+                            : frac > 0.25f ? render::Colour{245, 200, 50, Uint8(240 * fade)}
+                                           : render::Colour{240, 55, 40, Uint8(240 * fade)};
+    skin_->fill({bar.x, bar.y, std::round(bar.w * frac), bar.h}, hc);
+    skin_->label(hpLine, textX, bar.y + bar.h + skin_->px(2.0f), render::Colour{205, 192, 165, Uint8(230 * fade)}, ts * 0.9f, false);
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -5572,6 +5667,7 @@ void Session::renderFrame(Ui& ui) {
                    mouseX_, mouseY_);
     drawControlGroups();
     drawIdleHarvesterBadge(world);
+    drawHoverInfoPill(world);
     if (!classic && skin_ && !toastText_.empty()) {
         const Uint64 nowMs = SDL_GetTicks();
         if (nowMs >= toastSinceMs_ && nowMs < toastUntilMs_) {
