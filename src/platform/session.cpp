@@ -4155,8 +4155,12 @@ void Session::stepSimulation(double dt) {
 // Placement cursor: per footprint cell, the original DATA.R16 markers (Display__DrawPlacementMarkers
 // 0x4285c0: buildable / non-buildable stripes) in Original mode, tinted squares in Enhanced.
 void Session::drawWeaponRanges(const game::World& world, const render::Camera& cam) {
-    auto draw = [&](int tileX, int tileY, std::uint32_t range, bool dashed) {
+    const Uint64 nowMs = SDL_GetTicks();
+    const float pulse = 0.85f + 0.15f * std::sin(float(nowMs) * 0.006f);
+    const int dashShift = int((nowMs / 180) % 4);
+    auto draw = [&](int tileX, int tileY, std::uint32_t range, bool dashed, render::Colour col) {
         const float radius = float(range & 0xffff);
+        if (radius <= 0.f) return;
         // Both attack checks measure between tile centres.
         const float cx = tileX * 32.f + 16.f, cy = tileY * 32.f + 16.f;
         constexpr int segments = 96;
@@ -4171,18 +4175,21 @@ void Session::drawWeaponRanges(const game::World& world, const render::Camera& c
         }();
         std::array<SDL_FPoint, segments + 1> line{}, shadow{};
         int count = 0;
+        const Uint8 lineA = Uint8(std::clamp(int(float(col.a) * pulse), 0, 255));
+        const Uint8 shadowA = Uint8(std::clamp(int(float(col.a) * 0.72f * pulse), 0, 200));
+        SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
         auto stroke = [&] {
             if (count > 1) {
-                SDL_SetRenderDrawColor(r_, 36, 31, 19, 185);
+                SDL_SetRenderDrawColor(r_, 28, 22, 14, shadowA);
                 SDL_RenderLines(r_, shadow.data(), count);
-                SDL_SetRenderDrawColor(r_, 255, 215, 120, 235);
+                SDL_SetRenderDrawColor(r_, col.r, col.g, col.b, lineA);
                 SDL_RenderLines(r_, line.data(), count);
             }
             count = 0;
         };
         for (int i = 0; i <= segments; ++i) {
-            // Three connected segments followed by one gap.
-            if (dashed && i && i % 4 == 0) stroke();
+            // Three connected segments followed by one gap (gently marching when dashed).
+            if (dashed && i && ((i + dashShift) % 4) == 0) stroke();
             const auto& p = circle[i];
             const float x = cx + radius * p.x, y = cy + radius * p.y;
             SDL_FPoint screen{(x - cam.x) * cam.zoom, (y - cam.y) * cam.zoom};
@@ -4195,15 +4202,19 @@ void Session::drawWeaponRanges(const game::World& world, const render::Camera& c
         }
         stroke();
     };
-    auto drawTurret = [&](int type, int x, int y) {
+    auto drawTurret = [&](int type, int x, int y, bool validPlacement) {
         if (world.rules().templates->bin.buildings[type].specialBehavior != game::building_behaviour::kTurret) return;
-        std::uint32_t range = 0;
-        if (world.buildingWeaponRange(type, false, range)) draw(x, y, range, false);
+        std::uint32_t range = 0, aaRange = 0;
+        const render::Colour mainCol = validPlacement ? render::Colour{255, 215, 120, 235} : render::Colour{255, 95, 78, 210};
+        if (world.buildingWeaponRange(type, false, range)) draw(x, y, range, false, mainCol);
+        if (world.buildingWeaponRange(type, true, aaRange) && aaRange > 0 && aaRange != range)
+            draw(x, y, aaRange, true, validPlacement ? render::Colour{120, 210, 255, 195} : render::Colour{255, 120, 100, 165});
     };
     if (placingType_ >= 0) {
         if (mouseX_ >= 0 && mouseX_ < viewW_ && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
             const auto [x, y] = placementTile(mouseX_, mouseY_);
-            drawTurret(placingType_, x, y);
+            const bool valid = world.canPlaceBuilding(playerSide_, placingType_, x, y);
+            drawTurret(placingType_, x, y, valid);
         }
         return;
     }
@@ -4213,20 +4224,30 @@ void Session::drawWeaponRanges(const game::World& world, const render::Camera& c
         const auto& b = side.buildings[i];
         if (b.selected && b.health > 0) {
             buildingSelected = true;
-            drawTurret(b.type, b.tileX, b.tileY);
+            drawTurret(b.type, b.tileX, b.tileY, true);
         }
     }
     if (buildingSelected) return;
-    const game::Unit* single = nullptr;
+    // Show dashed weapon range rings for small squads (up to 4 selected armed units).
+    std::array<const game::Unit*, 4> armedSel{};
+    int armedCount = 0;
     for (int i = side.firstUnit; i != -1; i = side.nextObject(i)) {
         const auto& u = side.units[i];
         if (!u.selected || u.health <= 0) continue;
-        if (single) return;
-        single = &u;
+        std::uint32_t r = 0;
+        if (!world.unitWeaponRange(u, false, r) || !r) continue;
+        if (armedCount >= 4) return;
+        armedSel[armedCount++] = &u;
     }
-    std::uint32_t range = 0;
-    if (single && world.unitWeaponRange(*single, false, range) && range)
-        draw(single->blockFromX, single->blockFromY, range, true);
+    const Uint8 squadAlpha = armedCount == 1 ? 230 : 145;
+    for (int i = 0; i < armedCount; ++i) {
+        const game::Unit& u = *armedSel[i];
+        std::uint32_t range = 0, aaRange = 0;
+        if (world.unitWeaponRange(u, false, range) && range)
+            draw(u.blockFromX, u.blockFromY, range, true, render::Colour{255, 215, 120, squadAlpha});
+        if (armedCount == 1 && world.unitWeaponRange(u, true, aaRange) && aaRange > 0 && aaRange != range)
+            draw(u.blockFromX, u.blockFromY, aaRange, true, render::Colour{120, 210, 255, 185});
+    }
 }
 
 void Session::drawPlacement(const game::World& world) {
