@@ -85,12 +85,24 @@ void World::updateBuildPlans() {
                 buildPlans_.erase(it);
                 placeBuilding(side, type, x, y);
                 // The object pool full (addBuilding found no slot): the original loses the item; stop the line
-                // instead of paying for more.
-                int bs = -1, bi = -1;
-                const Building* b = buildingAt(x, y, bs, bi);
-                if (rules_.templates->bin.buildings[type].specialBehavior != building_behaviour::kConcrete &&
-                    !(b && bs == side && b->type == type))
-                    std::erase_if(buildPlans_, [&](const BuildPlan& p) { return p.side == side; });
+                // instead of paying for more. Check the first occupied solid cell rather than assuming (0, 0).
+                const auto& bt = rules_.templates->bin.buildings[type];
+                if (bt.specialBehavior != building_behaviour::kConcrete) {
+                    int checkX = x, checkY = y;
+                    if (bt.tilesOccupiedSolid != 0) {
+                        for (int k = 0; k < 16; ++k) {
+                            if ((bt.tilesOccupiedSolid >> k) & 1u) {
+                                checkX = x + (k % 4);
+                                checkY = y + (k / 4);
+                                break;
+                            }
+                        }
+                    }
+                    int bs = -1, bi = -1;
+                    const Building* b = buildingAt(checkX, checkY, bs, bi);
+                    if (!(b && bs == side && b->type == type))
+                        std::erase_if(buildPlans_, [&](const BuildPlan& p) { return p.side == side; });
+                }
                 break;
             }
         } else if (q.type < 0 && s.cash + s.spice > 0) {  // (no money: wait, rather than start it on hold)
