@@ -629,6 +629,11 @@ private:
     game::GameEnd myEndState() const;
     void cycleViewSide();  // F9 (multiplayer, all human sides local): show the next human side
     int placingType_ = -1;  // building type being placed (cursor footprint), -1 = none
+    struct PlacementFlash {
+        int tx = 0, ty = 0;
+        std::uint32_t mask = 0;
+        Uint64 sinceMs = 0;
+    } placementFlash_;
     struct LogLine { std::string text; std::uint32_t until; };
     std::vector<LogLine> messageLog_;  // mission messages, shown ~400 ticks like the original
     double tickAccumulator_ = 0;  // model ticks owed (fraction = interpolation alpha)

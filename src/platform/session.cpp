@@ -2913,9 +2913,13 @@ void Session::handleEvent(const SDL_Event& ev) {
                 mentatSpeech("CANTBUILD", true);
             } else if (e.button.button == SDL_BUTTON_LEFT) {
                 const auto [px, py] = placementTile(e.button.x, e.button.y);
-                if (world.canPlaceBuilding(side, placingType_, px, py) && world.orderPlaceBuilding(side, placingType_, px, py))
+                if (world.canPlaceBuilding(side, placingType_, px, py) && world.orderPlaceBuilding(side, placingType_, px, py)) {
+                    const auto& pt = data_->templates.bin.buildings[placingType_];
+                    const std::uint32_t mask =
+                        pt.specialBehavior == game::building_behaviour::kConcrete ? pt.tilesOccupiedSolid : pt.tilesOccupiedAll;
+                    placementFlash_ = {px, py, mask, SDL_GetTicks()};
                     placingType_ = -1;
-                else
+                } else
                     mentatSpeech("CANTBUILD", true);  // 0x4433a0 placement mode
             } else if (e.button.button == SDL_BUTTON_RIGHT) {
                 placingType_ = -1;
@@ -4199,6 +4203,38 @@ void Session::drawWeaponRanges(const game::World& world, const render::Camera& c
 }
 
 void Session::drawPlacement(const game::World& world) {
+    const Uint64 nowMs = SDL_GetTicks();
+    const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
+    // Brief settle flash (~320 ms) over the footprint after a successful placement (Enhanced / 3D).
+    if (!classicUi() && placementFlash_.mask != 0 && nowMs >= placementFlash_.sinceMs) {
+        const float elapsed = float(nowMs - placementFlash_.sinceMs);
+        if (elapsed < 320.0f) {
+            const float u = elapsed / 320.0f;
+            const float a = (1.0f - u) * (1.0f - u);
+            const float expand = u * 4.0f;
+            for (int i = 0; i < 16; ++i) {
+                if (!((placementFlash_.mask >> i) & 1)) continue;
+                const float tx = (placementFlash_.tx + i % 4) * 32.0f;
+                const float ty = (placementFlash_.ty + i / 4) * 32.0f;
+                if (view3d()) {
+                    view3d()->fillGroundRect(tx - expand, ty - expand, tx + 32 + expand, ty + 32 + expand,
+                                             SDL_FColor{0.55f, 1.0f, 0.62f, 0.32f * a},
+                                             SDL_FColor{0.9f, 1.0f, 0.78f, 0.85f * a});
+                } else {
+                    const float ex = expand * cam_.zoom;
+                    const SDL_FRect rc{std::round((tx - camX) * cam_.zoom - ex), std::round((ty - camY) * cam_.zoom - ex),
+                                       32 * cam_.zoom + 2 * ex, 32 * cam_.zoom + 2 * ex};
+                    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                    SDL_SetRenderDrawColor(r_, 140, 255, 160, Uint8(std::clamp(int(a * 95.0f), 0, 95)));
+                    SDL_RenderFillRect(r_, &rc);
+                    SDL_SetRenderDrawColor(r_, 230, 255, 200, Uint8(std::clamp(int(a * 220.0f), 0, 220)));
+                    SDL_RenderRect(r_, &rc);
+                }
+            }
+        } else {
+            placementFlash_.mask = 0;
+        }
+    }
     if (placingType_ < 0 || mouseX_ >= viewW_ || mouseY_ < 0) return;
     const GameData& g = *data_;
     const auto [px, py] = placementTile(mouseX_, mouseY_);
@@ -4209,13 +4245,15 @@ void Session::drawPlacement(const game::World& world) {
     const auto& pt = g.templates.bin.buildings[placingType_];
     const std::uint32_t mask =
         pt.specialBehavior == game::building_behaviour::kConcrete ? pt.tilesOccupiedSolid : pt.tilesOccupiedAll;
-    const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
+    const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.008f);
     for (int i = 0; i < 16; ++i) {
         if (!((mask >> i) & 1)) continue;
         const float tx = (px + i % 4) * 32.0f, ty = (py + i / 4) * 32.0f;
         if (view3d()) {  // 3D: the cell lying on the terrain
-            const SDL_FColor fill = ok[i] ? SDL_FColor{0.24f, 0.86f, 0.35f, 0.35f} : SDL_FColor{0.9f, 0.2f, 0.16f, 0.43f};
-            view3d()->fillGroundRect(tx, ty, tx + 32, ty + 32, fill, SDL_FColor{1, 1, 1, 0.47f});
+            const SDL_FColor fill = ok[i] ? SDL_FColor{0.24f, 0.86f, 0.35f, 0.28f + 0.14f * pulse}
+                                          : SDL_FColor{0.9f, 0.2f, 0.16f, 0.34f + 0.18f * pulse};
+            const SDL_FColor rim{1, 1, 1, 0.38f + 0.24f * pulse};
+            view3d()->fillGroundRect(tx, ty, tx + 32, ty + 32, fill, rim);
             continue;
         }
         const SDL_FRect rc{std::round((tx - camX) * cam_.zoom), std::round((ty - camY) * cam_.zoom), 32 * cam_.zoom,
@@ -4225,10 +4263,10 @@ void Session::drawPlacement(const game::World& world) {
             if (const render::Sprite* sp = sprites_->get(ok[i] ? 0 : 1, -1)) SDL_RenderTexture(r_, sp->texture, nullptr, &rc);
             continue;
         }
-        if (ok[i]) SDL_SetRenderDrawColor(r_, 60, 220, 90, 90);
-        else SDL_SetRenderDrawColor(r_, 230, 50, 40, 110);
+        if (ok[i]) SDL_SetRenderDrawColor(r_, 60, 220, 90, Uint8(72 + 36 * pulse));
+        else SDL_SetRenderDrawColor(r_, 230, 50, 40, Uint8(88 + 46 * pulse));
         SDL_RenderFillRect(r_, &rc);
-        SDL_SetRenderDrawColor(r_, 255, 255, 255, 120);
+        SDL_SetRenderDrawColor(r_, 255, 255, 255, Uint8(100 + 60 * pulse));
         SDL_RenderRect(r_, &rc);
     }
     if (!valid || overUi(mouseX_, mouseY_) || mouseX_ < 0 || mouseY_ >= viewH_) return;
@@ -4250,8 +4288,9 @@ void Session::drawPlacement(const game::World& world) {
         bool visible = true;
         SDL_Vertex vertices[7];
         const SDL_FColor colour = exit.newlyBlocked ? SDL_FColor{1.f,.30f,.19f,1.f} : SDL_FColor{.43f,.98f,.54f,1.f};
+        const float bob = std::sin(float(nowMs) * 0.01f) * 2.5f;
         for (int i = 0; i < 7; ++i) {
-            if (!project(offsets[i].x, offsets[i].y, shape[i])) { visible = false; break; }
+            if (!project(offsets[i].x + bob, offsets[i].y, shape[i])) { visible = false; break; }
             vertices[i] = {shape[i], colour, {0, 0}};
         }
         if (!visible) continue;
