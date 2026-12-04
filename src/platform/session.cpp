@@ -368,6 +368,9 @@ void Session::toGameEvent(SDL_Event& e) const {
 
 void Session::createWorld() {
     radarAlarm_ = {};
+    camBookmarks_ = {};
+    toastText_.clear();
+    toastUntilMs_ = 0;
     const GameData& g = *data_;
     game::Rules rules = rulesOf(g);
     // "Unit limit" (not original): chosen for new games; a loaded game keeps its own (applySave).
@@ -765,6 +768,9 @@ void Session::cycleViewSide() {
             for (int i = side.firstBuilding; i != -1; i = side.nextObject(i)) side.buildings[i].selected = false;
         }
         radarAlarm_ = {};
+    camBookmarks_ = {};
+    toastText_.clear();
+    toastUntilMs_ = 0;
         playerSide_ = s;
         world_->setViewSide(s);
         mapRenderer_->playerSide = playerSide_;
@@ -805,6 +811,9 @@ bool Session::saveToSlot(int slot, std::string& error, const std::string& name) 
 
 void Session::applySave(const game::SaveMeta& meta, std::span<const std::uint8_t> worldSection) {
     radarAlarm_ = {};
+    camBookmarks_ = {};
+    toastText_.clear();
+    toastUntilMs_ = 0;
     game::loadWorldState(*world_, worldSection, meta.version);
     groups_.setUseWorld(!world_->multiplayer());
     groups_.clear();  // (single player: the groups come with the save, in Unit::groupId)
@@ -2826,6 +2835,21 @@ void Session::handleEvent(const SDL_Event& ev) {
     case SDL_EVENT_KEY_DOWN:
         if (e.key.key == SDLK_ESCAPE && attackMoveArmed_) {  // Esc first drops a pending attack-move
             attackMoveArmed_ = false;
+            break;
+        }
+        if (e.key.scancode >= SDL_SCANCODE_F5 && e.key.scancode <= SDL_SCANCODE_F8 && !e.key.repeat &&
+            !(e.key.mod & SDL_KMOD_ALT) && !ended) {
+            const int slot = int(e.key.scancode - SDL_SCANCODE_F5);
+            const bool save = (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+            if (save) {
+                camBookmarks_[slot] = {true, cam_.x + float(viewW_) / (2.0f * cam_.zoom),
+                                       cam_.y + float(viewH_) / (2.0f * cam_.zoom)};
+                toastText_ = render::trf("Camera %d saved", slot + 1);
+                toastSinceMs_ = SDL_GetTicks();
+                toastUntilMs_ = toastSinceMs_ + 1400;
+            } else if (camBookmarks_[slot].set) {
+                glideViewOn(camBookmarks_[slot].wx, camBookmarks_[slot].wy);
+            }
             break;
         }
         if (e.key.scancode == SDL_SCANCODE_F9 && !e.key.repeat && mpGame() && !net_) {  // hot-seat: next human side
@@ -5548,6 +5572,29 @@ void Session::renderFrame(Ui& ui) {
                    mouseX_, mouseY_);
     drawControlGroups();
     drawIdleHarvesterBadge(world);
+    if (!classic && skin_ && !toastText_.empty()) {
+        const Uint64 nowMs = SDL_GetTicks();
+        if (nowMs >= toastSinceMs_ && nowMs < toastUntilMs_) {
+            const float inT = std::clamp(float(nowMs - toastSinceMs_) / 120.0f, 0.0f, 1.0f);
+            const float outT = std::clamp(float(toastUntilMs_ - nowMs) / 300.0f, 0.0f, 1.0f);
+            const float a = std::min(inT, outT);
+            const float ts = skin_->ts() * 1.05f;
+            const float tw = skin_->textW(toastText_, ts, true), th = skin_->textH(ts);
+            const float padX = skin_->px(10.0f), padY = skin_->px(4.0f);
+            const float yBase = (phone_ && hud_ ? hud_->barBottom() : command_->topBarH()) + skin_->px(10.0f);
+            const float slide = (1.0f - inT) * skin_->px(6.0f);
+            const SDL_FRect box{std::round((float(viewW_) - (tw + 2 * padX)) * 0.5f), std::round(yBase - slide),
+                                std::round(tw + 2 * padX), std::round(th + 2 * padY)};
+            skin_->fill(box, render::Colour{24, 17, 11, Uint8(std::clamp(int(a * 225.0f), 0, 225))});
+            const render::Colour ac = skin_->accent();
+            skin_->outline(box, render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 220.0f), 0, 220))},
+                           std::max(1.0f, skin_->px(1.0f)));
+            skin_->label(toastText_, box.x + padX, box.y + padY,
+                         render::Colour{255, 232, 175, Uint8(std::clamp(int(a * 255.0f), 0, 255))}, ts, true);
+        } else {
+            toastText_.clear();
+        }
+    }
     command_->drawTopBar(world, playerSide_, mouseX_, mouseY_);
     if (tacticalPaused_ && !paused_)  // below the classic view's caption
         drawTacticalPauseMark(viewW_ / 2.0f, command_->topBarH() + skin_->px(peek ? 26 : 8), skin_->ts());

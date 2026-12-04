@@ -708,6 +708,14 @@ private:
     SDL_FRect threatArrowRect_{};
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
+    struct CamBookmark {
+        bool set = false;
+        float wx = 0, wy = 0;
+    };
+    std::array<CamBookmark, 4> camBookmarks_{};
+    std::string toastText_;
+    Uint64 toastSinceMs_ = 0;
+    Uint64 toastUntilMs_ = 0;
     render::RadarAlarm radarAlarm_;
     // Mouse interaction state: left = select (click or box), right = order (click) or pan (drag).
     bool dragging_ = false, rightMoved_ = false, leftDown_ = false, minimapDrag_ = false;

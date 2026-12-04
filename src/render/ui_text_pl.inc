@@ -45,6 +45,7 @@
 {"Income", "Dochód"},
 {"Silos nearly full - build a silo", "Silosy prawie pełne - zbuduj silos"},
 {"IDLE HARV: %d", "WOLNE ŻNIWIARKI: %d"},
+{"Camera %d saved", "Widok %d zapisany"},
 {"Click to show this tab", "Kliknij, aby otworzyć zakładkę"},
 {"Nothing to build here yet", "Brak dostępnych konstrukcji"},
 {"Scroll", "Przewiń"},
