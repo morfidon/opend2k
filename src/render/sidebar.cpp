@@ -898,7 +898,10 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             // right = GenerateUpgradeCancelOrder for that type (hold, then cancel).
             const game::QueueState uq = w.upgradeQueue(side);
             if (button == SDL_BUTTON_RIGHT) {
-                if (uq.active && uq.type == it.type) triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                if (uq.active && uq.type == it.type) {
+                    if (uq.onHold) triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                    else triggerClickPop(itemAnimKey(it.kind, it.type));
+                }
                 return uq.active && uq.type == it.type ? SidebarAction{SidebarAction::CancelUpgrade, it.type} : SidebarAction{};
             }
             if (uq.active && uq.type != it.type) {
@@ -913,7 +916,10 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             const auto q = w.buildingQueue(side);
             const bool mine = q.active && q.type == it.type;
             if (button == SDL_BUTTON_RIGHT) {
-                if (mine) triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                if (mine) {
+                    if (q.onHold || q.ready) triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                    else triggerClickPop(itemAnimKey(it.kind, it.type));
+                }
                 return mine ? SidebarAction{SidebarAction::CancelBuilding, it.type} : SidebarAction{};
             }
             if (buildingIconGreyed(q, it.type)) {
@@ -942,7 +948,15 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             if (button == SDL_BUTTON_RIGHT) {
                 const auto uq = w.unitQueueFor(side, it.type);
                 const auto aq = w.autoQueueFor(side, it.type);
-                if (uq.active || aq.infinite || aq.count > 0) triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                if (extendedQueue) {
+                    // Extended queue: right-click toggles repeat unless already infinite/cancelling with Ctrl.
+                    triggerClickPop(itemAnimKey(it.kind, it.type));
+                } else if (uq.active) {
+                    if (uq.onHold) triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                    else triggerClickPop(itemAnimKey(it.kind, it.type));
+                } else if (aq.count > 0) {
+                    triggerCancelFlash(itemAnimKey(it.kind, it.type));
+                }
                 return {SidebarAction::CancelUnit, it.type};
             }
             const auto queues = w.unitQueues(side);

@@ -834,8 +834,9 @@ void World::updateInfiltrating(Unit& u) {
     Building* b = (u.enemyIndex != kNoIndex && es < kMaxSides) ? building(es, u.enemyIndex) : nullptr;
     if (b && !(b->flags & (building_flags::kSelling | building_flags::kSold))) {
         if (unitTemplate(u).specialBehavior == behaviour::kEngineer) {
-            const int btype = b->type;
-            (void)btype;
+            const auto& bt = buildingTemplate(*b);
+            const int capX = b->tileX * 32 + std::max(32, int(bt.artWidth)) / 2;
+            const int capY = b->tileY * 32 + std::max(32, int(bt.artHeight)) * 7 / 20;
             if (captureBuilding(es, side, u.enemyIndex)) {
                 ++sides_[es].buildingsLost;
                 ++sides_[side].buildingsKilled;
@@ -843,6 +844,11 @@ void World::updateInfiltrating(Unit& u) {
                 // (+0x25418 per type and side statistics are not modelled)
                 if (diplomacy(es, side) == 2) breakAlliance(es, side);
                 mentat(side, "CAPTURE", true);
+                if (!sounds_.empty() && sounds_.back().side == side && sounds_.back().name &&
+                    std::string_view(sounds_.back().name) == "CAPTURE") {
+                    sounds_.back().spotX = capX;
+                    sounds_.back().spotY = capY;
+                }
                 if (es != side) mentat(es, "BUILDINGLOST", true);  // + message "BuildingEngineered"
             }
         } else {

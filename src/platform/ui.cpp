@@ -540,11 +540,13 @@ bool Ui::button(const SDL_FRect& r, const std::string& label, ButtonStyle style,
     fill({r.x + 1, r.y + 1, r.w - 2, 1}, Colour{255, 230, 180, static_cast<unsigned char>(enabled ? 50 : 15)});
     if (enabled && (hover || focused)) {
         const Uint64 nowMs = SDL_GetTicks();
-        if (hoverAnimId_ != id) {
-            hoverAnimId_ = id;
-            hoverAnimMs_ = nowMs;
+        int& animId = hover ? hoverAnimId_ : focusAnimId_;
+        Uint64& animMs = hover ? hoverAnimMs_ : focusAnimMs_;
+        if (animId != id) {
+            animId = id;
+            animMs = nowMs;
         }
-        const float u = std::clamp(float(nowMs >= hoverAnimMs_ ? nowMs - hoverAnimMs_ : 0) / 140.0f, 0.0f, 1.0f);
+        const float u = std::clamp(float(nowMs >= animMs ? nowMs - animMs : 0) / 140.0f, 0.0f, 1.0f);
         const float ease = 1.0f - (1.0f - u) * (1.0f - u);
         const float glintW = std::round((r.w - 4.0f) * (0.2f + 0.8f * ease));
         if (glintW > 2.0f) {

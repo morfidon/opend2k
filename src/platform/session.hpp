@@ -660,13 +660,13 @@ private:
     int groupFlashGrp_ = -1;
     Uint64 groupFlashMs_ = 0;
     int groupTrackSide_ = -1;
-    struct GroupUnitSample {
-        int index = -1;
-        int group = 0;  // 1..10
+    std::uint32_t groupTrackTick_ = 0;
+    struct GroupSlotSample {
+        int group = 0;  // 0 = none, 1..10
         std::uint32_t bornTick = 0;
         int health = 0;
     };
-    std::vector<GroupUnitSample> groupTrackedUnits_;
+    std::vector<GroupSlotSample> groupSlotSamples_;
     std::array<std::int64_t, 10> groupLastHp_{};
     std::array<int, 10> groupLastCount_{};
     std::array<Uint64, 10> groupHitMs_{};
@@ -786,10 +786,7 @@ private:
         Uint64 sinceMs = 0;
     };
     int bannerTrackSide_ = -1;
-    std::array<std::uint8_t, 64> lastUpgrades_{};
-    struct OwnBldKey { int index = -1, tileX = 0, tileY = 0, type = -1; };
-    std::vector<OwnBldKey> seenOwnBuildings_;
-    Uint64 captureCueUntilMs_ = 0;
+    std::array<std::uint8_t, formats::kMaxBuildingTypes> lastUpgrades_{};
     std::vector<BuildingBanner> buildingBanners_;
     struct WormSeismic {
         float wx = 0.0f, wy = 0.0f;
@@ -798,12 +795,14 @@ private:
     };
     std::vector<WormSeismic> wormSeismics_;
     int factoryTrackSide_ = -1;
-    struct FactoryProg {
+    bool prevYardReady_ = false;
+    std::uint32_t lastFactorySpawnTick_ = 0;
+    struct FactoryFlash {
         int index = -1;
-        float lastProg = -1.0f;
         Uint64 flashMs = 0;
     };
-    std::vector<FactoryProg> factoryProgs_;
+    std::vector<FactoryFlash> factoryFlashes_;
+    void resetPresentationTrackers();
     Uint64 pauseOpenMs_ = 0;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;

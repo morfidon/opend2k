@@ -246,6 +246,8 @@ private:
     float overscrollBot_ = 0.0f;
     int hoverAnimId_ = -1;
     Uint64 hoverAnimMs_ = 0;
+    int focusAnimId_ = -1;
+    Uint64 focusAnimMs_ = 0;
 };
 
 }  // namespace d2k::platform

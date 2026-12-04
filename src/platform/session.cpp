@@ -366,11 +366,43 @@ void Session::toGameEvent(SDL_Event& e) const {
     }
 }
 
+void Session::resetPresentationTrackers() {
+    groupTrackSide_ = -1;
+    groupTrackTick_ = 0;
+    groupSlotSamples_.clear();
+    groupLastHp_.fill(0);
+    groupLastCount_.fill(0);
+    groupHitMs_.fill(0);
+    unitLocator_ = {};
+    sellingTrackSide_ = -1;
+    sellingTracked_.clear();
+    sellPopups_.clear();
+    bannerTrackSide_ = -1;
+    lastUpgrades_.fill(0);
+    buildingBanners_.clear();
+    wormSeismics_.clear();
+    factoryTrackSide_ = -1;
+    prevYardReady_ = false;
+    lastFactorySpawnTick_ = 0;
+    factoryFlashes_.clear();
+    wallStamps_.clear();
+    placementFlash_.mask = 0;
+    prevRadarOn_ = -1;
+    radarBootMs_ = 0;
+    minimapJumpMs_ = 0;
+    lastIdleHarvCount_ = 0;
+    lastIdleArmyCount_ = 0;
+    prevSpecialReady_ = false;
+    specialReadyMs_ = 0;
+    specialReadyBanner_.clear();
+}
+
 void Session::createWorld() {
     radarAlarm_ = {};
     alertLog_.clear();
     killPopups_.clear();
     promotions_.clear();
+    resetPresentationTrackers();
     if (minimap_) minimap_->resetZoom();
     camBookmarks_ = {};
     toastText_.clear();
@@ -851,6 +883,7 @@ void Session::cycleViewSide() {
         alertLog_.clear();
         killPopups_.clear();  // (per-side effects: another side's slots)
         promotions_.clear();
+        resetPresentationTrackers();
         camBookmarks_ = {};
         toastText_.clear();
         toastUntilMs_ = 0;
@@ -897,6 +930,7 @@ void Session::applySave(const game::SaveMeta& meta, std::span<const std::uint8_t
     alertLog_.clear();
     killPopups_.clear();
     promotions_.clear();
+    resetPresentationTrackers();
     camBookmarks_ = {};
     toastText_.clear();
     toastUntilMs_ = 0;
@@ -1802,30 +1836,35 @@ int Session::sampleOf(const game::SoundEvent& ev) const {
 
 void Session::playSoundEvents(const game::World& world) {
     const game::SoundView view = soundView();
+    // Battlefield cues that do not depend on radar power (captures and visible worm strikes).
+    const Uint64 evNow = SDL_GetTicks();
     for (const auto& event : world.soundEvents()) {
-        if (event.side == playerSide_ && event.house && event.name && std::string_view(event.name) == "CAPTURE")
-            captureCueUntilMs_ = SDL_GetTicks() + 300;
+        if (event.side != playerSide_ || !event.house || !event.name) continue;
+        const std::string_view name(event.name);
+        if (name == "CAPTURE" && event.spotX >= 0) {
+            if (buildingBanners_.size() >= 8) buildingBanners_.erase(buildingBanners_.begin());
+            buildingBanners_.push_back({float(event.spotX), float(event.spotY), render::tr("CAPTURED"), false, evNow});
+        } else if ((name == "WORMSIGN" || name == "WORMATTACK") && event.spotX >= 0) {
+            const bool dup = std::any_of(wormSeismics_.begin(), wormSeismics_.end(), [&](const WormSeismic& s) {
+                return s.side == playerSide_ && evNow >= s.sinceMs && evNow - s.sinceMs < 600 &&
+                       std::abs(s.wx - float(event.spotX)) < 64.0f && std::abs(s.wy - float(event.spotY)) < 64.0f;
+            });
+            if (!dup) {
+                if (wormSeismics_.size() >= 6) wormSeismics_.erase(wormSeismics_.begin());
+                wormSeismics_.push_back({float(event.spotX), float(event.spotY), playerSide_, evNow});
+            }
+        }
     }
     if (!radarOn()) radarAlarm_ = {};
     else for (const auto& event : world.soundEvents()) {
         if (event.side == playerSide_ && event.house && event.spotX >= 0) {
             if (event.onScreen && !view.contains(event.spotX, event.spotY)) continue;
             const std::string_view name(event.name);
-            if (render::AlertLog::Kind k; render::AlertLog::kindOf(name, k)) alertLog_.add(k, event.spotX, event.spotY, SDL_GetTicks());
+            if (render::AlertLog::Kind k; render::AlertLog::kindOf(name, k)) alertLog_.add(k, event.spotX, event.spotY, evNow);
             if (name == "UNDERATTACK")
-                radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Attack};
-            else if (name == "WORMSIGN" || name == "WORMATTACK") {
-                const Uint64 wNow = SDL_GetTicks();
-                if (name == "WORMSIGN") radarAlarm_ = {event.spotX, event.spotY, wNow, render::RadarAlarm::Kind::Worm};
-                const bool dup = std::any_of(wormSeismics_.begin(), wormSeismics_.end(), [&](const WormSeismic& s) {
-                    return s.side == playerSide_ && wNow >= s.sinceMs && wNow - s.sinceMs < 600 &&
-                           std::abs(s.wx - float(event.spotX)) < 64.0f && std::abs(s.wy - float(event.spotY)) < 64.0f;
-                });
-                if (!dup) {
-                    if (wormSeismics_.size() >= 6) wormSeismics_.erase(wormSeismics_.begin());
-                    wormSeismics_.push_back({float(event.spotX), float(event.spotY), playerSide_, wNow});
-                }
-            }
+                radarAlarm_ = {event.spotX, event.spotY, evNow, render::RadarAlarm::Kind::Attack};
+            else if (name == "WORMSIGN")
+                radarAlarm_ = {event.spotX, event.spotY, evNow, render::RadarAlarm::Kind::Worm};
         }
     }
     if (!out_->ok()) return;
@@ -2716,7 +2755,14 @@ void Session::drawControlGroups() {
     const auto& owner = world_->sides()[playerSide_];
     const auto& T = world_->rules().templates->bin;
     const Uint64 nowMs = SDL_GetTicks();
-    std::vector<GroupUnitSample> curUnits;
+    const std::uint32_t simTick = world_->gameTicks();
+    const bool resetTrack = groupTrackSide_ != playerSide_ || groupSlotSamples_.size() != owner.units.size();
+    const bool updateDamage = resetTrack || simTick != groupTrackTick_;
+    if (resetTrack) {
+        groupTrackSide_ = playerSide_;
+        groupSlotSamples_.assign(owner.units.size(), GroupSlotSample{});
+        groupHitMs_.fill(0);
+    }
     int selected = 0;
     for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
         const auto& u = owner.units[i];
@@ -2730,28 +2776,28 @@ void Session::drawControlGroups() {
         g.selected += u.selected;
         g.hp += std::max(0, int(u.health));
         g.hpMax += std::max(1, int(T.units[u.type].hitPoints));
-        curUnits.push_back({i, group, u.bornTick, int(u.health)});
+        if (updateDamage) {
+            auto& slot = groupSlotSamples_[std::size_t(i)];
+            if (!resetTrack && slot.group == group && slot.bornTick == u.bornTick && int(u.health) < slot.health)
+                groupHitMs_[group - 1] = nowMs;
+            slot = {group, u.bornTick, int(u.health)};
+        }
     }
-    if (groupTrackSide_ != playerSide_) {
-        groupTrackSide_ = playerSide_;
-        groupTrackedUnits_.clear();
-        groupHitMs_.fill(0);
-    } else {
-        for (const auto& prev : groupTrackedUnits_) {
-            if (prev.group < 1 || prev.group > 10) continue;
-            auto curIt = std::find_if(curUnits.begin(), curUnits.end(), [&](const GroupUnitSample& c) {
-                return c.index == prev.index && c.bornTick == prev.bornTick;
-            });
-            if (curIt != curUnits.end()) {
-                if (curIt->group == prev.group && curIt->health < prev.health) groupHitMs_[prev.group - 1] = nowMs;
-            } else if (prev.index >= 0 && prev.index < int(owner.units.size())) {
-                const auto& u = owner.units[std::size_t(prev.index)];
-                const bool died = !u.alive || u.bornTick != prev.bornTick || u.state == game::UnitState::Dead;
-                if (died) groupHitMs_[prev.group - 1] = nowMs;
+    if (updateDamage && !resetTrack) {
+        // Linear O(N) pass for units that died since the previous tracked tick.
+        for (std::size_t i = 0; i < groupSlotSamples_.size(); ++i) {
+            auto& slot = groupSlotSamples_[i];
+            if (slot.group < 1 || slot.group > 10) continue;
+            const auto& u = owner.units[i];
+            if (!u.alive || u.bornTick != slot.bornTick || u.state == game::UnitState::Dead) {
+                groupHitMs_[slot.group - 1] = nowMs;
+                slot.group = 0;
+            } else if (groups_.groupOf(u) != slot.group) {
+                slot.group = 0;
             }
         }
     }
-    groupTrackedUnits_ = std::move(curUnits);
+    if (updateDamage) groupTrackTick_ = simTick;
     if (selected)
         for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i))
             if (owner.buildings[i].selected) { ++selected; break; }
@@ -2829,7 +2875,7 @@ void Session::controlGroup(int grp, bool assign) {
     if (assign) {
         groupLastCount_.fill(0);
         groupLastHp_.fill(0);
-        groupTrackedUnits_.clear();
+        groupTrackSide_ = -1;
         if (grp >= 1 && grp <= 10) groupHitMs_[grp - 1] = 0;
         groups_.assign(*world_, playerSide_, grp);
         return;
@@ -5262,15 +5308,22 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         }
 
         // Slim production progress bar on the active primary factory / construction yard,
-        // plus a brief house-accent hatch flash when production completes.
+        // plus a brief house-accent hatch flash on confirmed production completion.
         if (b.flags & 0x80) {
+            const Uint64 fNow = SDL_GetTicks();
             if (factoryTrackSide_ != playerSide_) {
                 factoryTrackSide_ = playerSide_;
-                factoryProgs_.clear();
+                prevYardReady_ = bq.active && bq.ready;
+                lastFactorySpawnTick_ = world.gameTicks();
+                factoryFlashes_.clear();
             }
             float prog = -1.0f;
-            if (bt.specialBehavior == game::building_behaviour::kConstructionYard && bq.active && !bq.ready) {
-                prog = bq.fraction;
+            bool completedNow = false;
+            if (bt.specialBehavior == game::building_behaviour::kConstructionYard) {
+                const bool yardReady = bq.active && bq.ready;
+                if (yardReady && !prevYardReady_) completedNow = true;
+                prevYardReady_ = yardReady;
+                if (bq.active && !bq.ready) prog = bq.fraction;
             } else {
                 for (const auto& q : uqs) {
                     if (!q.active || q.ready) continue;
@@ -5280,16 +5333,26 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                         break;
                     }
                 }
+                // Confirmed unit rollout: a newly born unit leaving a building of this factory's group.
+                for (int ui = me.firstUnit; ui >= 0; ui = me.nextObject(ui)) {
+                    const auto& u = me.units[std::size_t(ui)];
+                    if (!u.alive || u.bornTick <= lastFactorySpawnTick_) continue;
+                    if (T.units[u.type].prereq1BuildingGroup != bt.buildingGroup) continue;
+                    if (u.state == game::UnitState::LeavingBuilding) {
+                        completedNow = true;
+                        break;
+                    }
+                }
             }
-            const Uint64 fNow = SDL_GetTicks();
-            auto fp = std::find_if(factoryProgs_.begin(), factoryProgs_.end(),
-                                   [i](const FactoryProg& p) { return p.index == i; });
-            if (fp == factoryProgs_.end()) {
-                factoryProgs_.push_back({i, prog, 0});
-                fp = std::prev(factoryProgs_.end());
-            } else {
-                if (fp->lastProg >= 0.85f && (prog < 0.0f || prog < 0.15f)) fp->flashMs = fNow;
-                fp->lastProg = prog;
+            auto fp = std::find_if(factoryFlashes_.begin(), factoryFlashes_.end(),
+                                   [i](const FactoryFlash& f) { return f.index == i; });
+            if (completedNow) {
+                if (fp == factoryFlashes_.end()) {
+                    factoryFlashes_.push_back({i, fNow});
+                    fp = std::prev(factoryFlashes_.end());
+                } else {
+                    fp->flashMs = fNow;
+                }
             }
             const float bw = skin_->px(28.0f), bh = std::max(2.0f, skin_->px(2.5f));
             const SDL_FRect bar{std::round(sx - bw * 0.5f), std::round(sy + skin_->px(10.0f)), std::round(bw), std::round(bh)};
@@ -5299,7 +5362,7 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                 skin_->fill({bar.x, bar.y, std::round(bar.w * std::clamp(prog, 0.0f, 1.0f)), bar.h},
                             render::Colour{ac.r, ac.g, ac.b, 235});
             }
-            if (fp->flashMs > 0 && fNow >= fp->flashMs && fNow - fp->flashMs < 360) {
+            if (fp != factoryFlashes_.end() && fp->flashMs > 0 && fNow >= fp->flashMs && fNow - fp->flashMs < 360) {
                 const float u = float(fNow - fp->flashMs) / 360.0f;
                 const float fade = (1.0f - u) * (1.0f - u);
                 const float ex = u * skin_->px(5.0f);
@@ -5352,20 +5415,17 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         }
     }
 
-    // Observe confirmed building upgrades and Engineer captures to spawn battlefield rings + banners.
+    if (factoryTrackSide_ == playerSide_) lastFactorySpawnTick_ = world.gameTicks();
+
+    // Observe confirmed building upgrades across the full building-group range to spawn battlefield rings + banners.
+    // (Engineer captures are enqueued directly with their exact building coordinates in playSoundEvents().)
     const Uint64 banNow = SDL_GetTicks();
     if (bannerTrackSide_ != playerSide_) {
         bannerTrackSide_ = playerSide_;
         lastUpgrades_.fill(0);
         for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) lastUpgrades_[g] = me.upgrades[g];
-        seenOwnBuildings_.clear();
-        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
-            const auto& b = me.buildings[std::size_t(i)];
-            if (b.alive) seenOwnBuildings_.push_back({i, b.tileX, b.tileY, b.type});
-        }
         buildingBanners_.clear();
     } else {
-        // 1) Upgrade completions: upgrades[group] incremented.
         for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) {
             if (me.upgrades[g] > lastUpgrades_[g]) {
                 int spawned = 0;
@@ -5382,27 +5442,6 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             }
             lastUpgrades_[g] = me.upgrades[g];
         }
-        // 2) Engineer captures: new building appearing on playerSide_ right when CAPTURE fires.
-        std::vector<OwnBldKey> curBlds;
-        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
-            const auto& b = me.buildings[std::size_t(i)];
-            if (!b.alive) continue;
-            curBlds.push_back({i, b.tileX, b.tileY, b.type});
-            if (captureCueUntilMs_ > 0 && banNow <= captureCueUntilMs_ && !(b.flags & game::building_flags::kBuildup)) {
-                const bool known = std::any_of(seenOwnBuildings_.begin(), seenOwnBuildings_.end(), [&](const OwnBldKey& k) {
-                    return k.index == i && k.tileX == b.tileX && k.tileY == b.tileY && k.type == b.type;
-                });
-                if (!known) {
-                    const auto& bt = T.buildings[b.type];
-                    const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
-                    const float cy = b.tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
-                    if (buildingBanners_.size() >= 8) buildingBanners_.erase(buildingBanners_.begin());
-                    buildingBanners_.push_back({cx, cy, render::tr("CAPTURED"), false, banNow});
-                    captureCueUntilMs_ = 0;
-                }
-            }
-        }
-        seenOwnBuildings_ = std::move(curBlds);
     }
     if (!buildingBanners_.empty()) {
         constexpr Uint64 kBannerLife = 1500;
