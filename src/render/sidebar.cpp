@@ -401,6 +401,30 @@ void Sidebar::drawPower(unsigned percent, float dt) {
         const SDL_FRect halo{power_.x - 1.0f, power_.y - 1.0f, power_.w + 2.0f, power_.h + 2.0f};
         skin_.outline(halo, warn, std::max(1.0f, skin_.px(1.0f)));
     }
+    // Brownout flicker when dropping below 100% power; upward energy sweep when power is restored.
+    const Uint64 now = SDL_GetTicks();
+    if (powerTransitionMs_ > 0 && now >= powerTransitionMs_) {
+        const Uint64 age = now - powerTransitionMs_;
+        if (powerTransitionToLow_ && age < 560) {
+            const float u = float(age) / 560.0f;
+            const float flicker = (std::sin(u * 38.0f) > -0.15f) ? (1.0f - u) : 0.15f * (1.0f - u);
+            skin_.fill(power_, Colour{255, 110, 48, Uint8(std::clamp(int(flicker * 135.0f), 0, 135))});
+        } else if (!powerTransitionToLow_ && age < 440) {
+            const float u = float(age) / 440.0f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            const float bandH = std::max(skin_.px(10), power_.h * 0.18f);
+            const float bandY = power_.y + power_.h * (1.0f - ease) - bandH * 0.5f;
+            const float y0 = std::max(power_.y, bandY);
+            const float y1 = std::min(power_.y + power_.h, bandY + bandH);
+            if (y1 > y0) {
+                skin_.fill({power_.x, y0, power_.w, y1 - y0},
+                           Colour{165, 255, 175, Uint8(std::clamp(int((1.0f - u) * 210.0f), 0, 210))});
+            }
+            const SDL_FRect halo{power_.x - 1.0f, power_.y - 1.0f, power_.w + 2.0f, power_.h + 2.0f};
+            skin_.outline(halo, Colour{130, 255, 150, Uint8(std::clamp(int((1.0f - u) * 220.0f), 0, 220))},
+                          std::max(1.0f, skin_.px(1.2f)));
+        }
+    }
 }
 
 void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouseY) {
@@ -518,7 +542,18 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
 
     // Power meter along the left edge.
     power_ = SDL_FRect{area.x + skin_.px(4), area.y + skin_.px(4), skin_.px(7), footer_.y - skin_.px(2) - (area.y + skin_.px(4))};
-    auto powerPercent = w.economy(side).powerPercent;
+    const auto actualPowerPercent = w.economy(side).powerPercent;
+    const int actualLow = actualPowerPercent < 100 ? 1 : 0;
+    if (lastPowerSide_ != side) {
+        lastPowerSide_ = side;
+        lastActualLowPower_ = actualLow;
+        powerTransitionMs_ = 0;
+    } else if (lastActualLowPower_ != actualLow) {
+        lastActualLowPower_ = actualLow;
+        powerTransitionMs_ = now;
+        powerTransitionToLow_ = (actualLow == 1);
+    }
+    auto powerPercent = actualPowerPercent;
 
     // Tabs: pick the first tab with something in it when the current one is empty.
     if (items(tab_, w, side).empty()) {
@@ -608,6 +643,29 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         skin_.label(msg, tx, ty, UiSkin::kDim);
     }
     SDL_SetRenderClipRect(skin_.renderer(), nullptr);
+    // Low-power brownout overlay and power-restored rim flash over the production tray.
+    if (actualLow == 1 || (powerTransitionMs_ > 0 && now >= powerTransitionMs_ && now - powerTransitionMs_ < 560)) {
+        const Uint64 age = (powerTransitionMs_ > 0 && now >= powerTransitionMs_) ? (now - powerTransitionMs_) : 9999;
+        if (actualLow == 1) {
+            float dimA = 24.0f;
+            if (powerTransitionToLow_ && age < 560) {
+                const float u = float(age) / 560.0f;
+                const float glitch = (std::sin(u * 42.0f) > 0.0f) ? 1.0f : 0.25f;
+                dimA += 58.0f * (1.0f - u) * glitch;
+            }
+            skin_.fill(tray_, Colour{22, 12, 6, Uint8(std::clamp(int(dimA), 0, 110))});
+            // Subtle brownout scanlines across the recessed tray.
+            const float step = std::max(3.0f, std::round(skin_.px(3)));
+            const float drift = std::fmod(float(now) * 0.018f, step);
+            const Uint8 lineA = (powerTransitionToLow_ && age < 560) ? 38 : 16;
+            for (float sy = tray_.y + drift; sy < tray_.y + tray_.h - 1.0f; sy += step)
+                skin_.fill({tray_.x + 1.0f, sy, tray_.w - 2.0f, 1.0f}, Colour{0, 0, 0, lineA});
+        } else if (!powerTransitionToLow_ && age < 420) {
+            const float u = float(age) / 420.0f;
+            skin_.outline(tray_, Colour{120, 245, 140, Uint8(std::clamp(int((1.0f - u) * 165.0f), 0, 165))},
+                          std::max(1.0f, skin_.px(1.2f)));
+        }
+    }
     drawPower(powerPercent, dt);
     // Scroll hint: a soft shadow at the tray edge that has more content beyond it.
     if (s > 0) for (int i = 0; i < 4; ++i) skin_.fill({inner.x, inner.y + i * k, inner.w, k}, Colour{0, 0, 0, Uint8(120 - 30 * i)});

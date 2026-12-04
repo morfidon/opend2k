@@ -122,6 +122,10 @@ private:
     float scrollTarget_[4] = {0, 0, 0, 0};
     float tabIndicatorX_ = -1.0f;
     float shownPower_ = -1.0f;
+    int lastPowerSide_ = -1;
+    int lastActualLowPower_ = -1;  // -1 unset, 0 >=100%, 1 <100%
+    Uint64 powerTransitionMs_ = 0;
+    bool powerTransitionToLow_ = false;
     Uint64 lastDrawMs_ = 0;
     int clickPopKey_ = -1;
     Uint64 clickPopMs_ = 0;

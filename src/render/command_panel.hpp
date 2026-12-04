@@ -94,6 +94,9 @@ private:
     int lastCreditsSide_ = -1;
     int lastCredits_ = 0;
     double shownCredits_ = -1.0;
+    int lastLowPower_ = -1;
+    Uint64 powerEventMs_ = 0;
+    bool powerEventLow_ = false;
     Uint64 lastTopBarMs_ = 0;
     int pendingDelta_ = 0;
     Uint64 pendingDeltaMs_ = 0;

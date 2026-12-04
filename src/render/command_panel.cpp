@@ -217,6 +217,8 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
         lastCreditsSide_ = side;
         lastCredits_ = actualCredits;
         shownCredits_ = double(actualCredits);
+        lastLowPower_ = eco.powerPercent < 100 ? 1 : 0;
+        powerEventMs_ = 0;
         pendingDelta_ = 0;
         pendingDeltaMs_ = now;
         creditPopups_.clear();
@@ -322,7 +324,30 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
     const SDL_FRect p = powerRect();
     skin_.well(p);
     const int pct = int(eco.powerPercent);
-    const Colour lamp = pct >= 100 ? Colour{90, 230, 90, 255} : pct > 50 ? Colour{240, 200, 50, 255} : Colour{240, 60, 40, 255};
+    const int lowNow = pct < 100 ? 1 : 0;
+    if (lastLowPower_ >= 0 && lastLowPower_ != lowNow) {
+        lastLowPower_ = lowNow;
+        powerEventMs_ = now;
+        powerEventLow_ = (lowNow == 1);
+    } else if (lastLowPower_ < 0) {
+        lastLowPower_ = lowNow;
+    }
+    Colour lamp = pct >= 100 ? Colour{90, 230, 90, 255} : pct > 50 ? Colour{240, 200, 50, 255} : Colour{240, 60, 40, 255};
+    if (powerEventMs_ > 0 && now >= powerEventMs_) {
+        const Uint64 age = now - powerEventMs_;
+        if (powerEventLow_ && age < 600) {
+            const float u = float(age) / 600.0f;
+            const bool dim = std::sin(u * 40.0f) < 0.0f;
+            if (dim) lamp = Colour{90, 40, 24, 255};
+            skin_.outline(p, Colour{255, 110, 52, Uint8(std::clamp(int((1.0f - u) * 235.0f), 0, 235))},
+                          std::max(1.0f, skin_.px(1.2f)));
+        } else if (!powerEventLow_ && age < 450) {
+            const float u = float(age) / 450.0f;
+            lamp = Colour{150, 255, 165, 255};
+            skin_.outline(p, Colour{120, 255, 145, Uint8(std::clamp(int((1.0f - u) * 220.0f), 0, 220))},
+                          std::max(1.0f, skin_.px(1.2f)));
+        }
+    }
     skin_.lamp(p.x + skin_.px(8), p.y + p.h / 2, skin_.px(8), lamp);
     const std::string pw = std::to_string(eco.powerOutput) + "/" + std::to_string(eco.powerDemand);
     float ps = skin_.ts();
