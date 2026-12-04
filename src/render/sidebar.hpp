@@ -112,6 +112,8 @@ private:
     void triggerClickPop(int key);
     float shakeOffsetFor(int key, Uint64 now) const;
     void triggerShake(int key, bool insufficientFunds = false);
+    float cancelFlashFor(int key, Uint64 now) const;
+    void triggerCancelFlash(int key);
 
     struct ReadyTrack {
         int key = -1;
@@ -147,6 +149,8 @@ private:
     Uint64 clickPopMs_ = 0;
     int shakeKey_ = -1;
     Uint64 shakeMs_ = 0;
+    int cancelFlashKey_ = -1;
+    Uint64 cancelFlashMs_ = 0;
     bool insufficientFundsFlash_ = false;
     std::vector<ReadyTrack> readyTracks_;
     int lastPortSide_ = -1;

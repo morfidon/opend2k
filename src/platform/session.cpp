@@ -5261,8 +5261,13 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             }
         }
 
-        // Slim production progress bar on the active primary factory / construction yard.
+        // Slim production progress bar on the active primary factory / construction yard,
+        // plus a brief house-accent hatch flash when production completes.
         if (b.flags & 0x80) {
+            if (factoryTrackSide_ != playerSide_) {
+                factoryTrackSide_ = playerSide_;
+                factoryProgs_.clear();
+            }
             float prog = -1.0f;
             if (bt.specialBehavior == game::building_behaviour::kConstructionYard && bq.active && !bq.ready) {
                 prog = bq.fraction;
@@ -5276,13 +5281,32 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                     }
                 }
             }
+            const Uint64 fNow = SDL_GetTicks();
+            auto fp = std::find_if(factoryProgs_.begin(), factoryProgs_.end(),
+                                   [i](const FactoryProg& p) { return p.index == i; });
+            if (fp == factoryProgs_.end()) {
+                factoryProgs_.push_back({i, prog, 0});
+                fp = std::prev(factoryProgs_.end());
+            } else {
+                if (fp->lastProg >= 0.85f && (prog < 0.0f || prog < 0.15f)) fp->flashMs = fNow;
+                fp->lastProg = prog;
+            }
+            const float bw = skin_->px(28.0f), bh = std::max(2.0f, skin_->px(2.5f));
+            const SDL_FRect bar{std::round(sx - bw * 0.5f), std::round(sy + skin_->px(10.0f)), std::round(bw), std::round(bh)};
+            const render::Colour ac = skin_->accent();
             if (prog >= 0.0f) {
-                const float bw = skin_->px(28.0f), bh = std::max(2.0f, skin_->px(2.5f));
-                const SDL_FRect bar{std::round(sx - bw * 0.5f), std::round(sy + skin_->px(10.0f)), std::round(bw), std::round(bh)};
                 skin_->fill({bar.x - 1, bar.y - 1, bar.w + 2, bar.h + 2}, render::Colour{0, 0, 0, 175});
-                const render::Colour ac = skin_->accent();
                 skin_->fill({bar.x, bar.y, std::round(bar.w * std::clamp(prog, 0.0f, 1.0f)), bar.h},
                             render::Colour{ac.r, ac.g, ac.b, 235});
+            }
+            if (fp->flashMs > 0 && fNow >= fp->flashMs && fNow - fp->flashMs < 360) {
+                const float u = float(fNow - fp->flashMs) / 360.0f;
+                const float fade = (1.0f - u) * (1.0f - u);
+                const float ex = u * skin_->px(5.0f);
+                const SDL_FRect ring{bar.x - ex, bar.y - ex * 0.5f, bar.w + 2.0f * ex, bar.h + ex};
+                skin_->fill(bar, render::Colour{255, 244, 195, Uint8(std::clamp(int(fade * 195.0f), 0, 195))});
+                skin_->outline(ring, render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(fade * 245.0f), 0, 245))},
+                               std::max(1.0f, skin_->px(1.3f)));
             }
         }
     }

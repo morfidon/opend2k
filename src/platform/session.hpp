@@ -797,6 +797,13 @@ private:
         Uint64 sinceMs = 0;
     };
     std::vector<WormSeismic> wormSeismics_;
+    int factoryTrackSide_ = -1;
+    struct FactoryProg {
+        int index = -1;
+        float lastProg = -1.0f;
+        Uint64 flashMs = 0;
+    };
+    std::vector<FactoryProg> factoryProgs_;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};

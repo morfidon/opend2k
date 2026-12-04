@@ -85,6 +85,18 @@ void Sidebar::triggerShake(int key, bool insufficientFunds) {
     if (insufficientFunds) insufficientFundsFlash_ = true;
 }
 
+float Sidebar::cancelFlashFor(int key, Uint64 now) const {
+    if (cancelFlashKey_ != key || now < cancelFlashMs_) return 0.0f;
+    const float elapsed = float(now - cancelFlashMs_);
+    if (elapsed >= 240.0f) return 0.0f;
+    return 1.0f - elapsed / 240.0f;
+}
+
+void Sidebar::triggerCancelFlash(int key) {
+    cancelFlashKey_ = key;
+    cancelFlashMs_ = SDL_GetTicks();
+}
+
 void Sidebar::scroll(float x, float y, float wheel) {
     if (!contains(x, y)) return;
     scrollBy(-wheel * std::max(1.0f, rowPitch_ / 2));
@@ -489,6 +501,15 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         skin_.outline(rc, Colour{255, 92, 68, Uint8(std::clamp(int(u * 235.0f), 0, 235))},
                       std::max(1.0f, skin_.px(1.3f)));
     }
+    const float cancelF = cancelFlashFor(animKey, now);
+    if (cancelF > 0.0f) {
+        const float barH = std::max(2.0f, skin_.px(2.0f));
+        skin_.fill(ir, Colour{255, 64, 48, Uint8(std::clamp(int(cancelF * 65.0f), 0, 65))});
+        skin_.fill({ir.x, ir.y + ir.h - barH, std::round(ir.w * cancelF), barH},
+                   Colour{255, 88, 66, Uint8(std::clamp(int(cancelF * 235.0f), 0, 235))});
+        skin_.outline(rc, Colour{255, 96, 72, Uint8(std::clamp(int(cancelF * 230.0f), 0, 230))},
+                      std::max(1.0f, skin_.px(1.3f)));
+    }
 }
 
 void Sidebar::drawPower(unsigned percent, float dt) {
@@ -877,7 +898,7 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             // right = GenerateUpgradeCancelOrder for that type (hold, then cancel).
             const game::QueueState uq = w.upgradeQueue(side);
             if (button == SDL_BUTTON_RIGHT) {
-                if (uq.active && uq.type == it.type) triggerClickPop(itemAnimKey(it.kind, it.type));
+                if (uq.active && uq.type == it.type) triggerCancelFlash(itemAnimKey(it.kind, it.type));
                 return uq.active && uq.type == it.type ? SidebarAction{SidebarAction::CancelUpgrade, it.type} : SidebarAction{};
             }
             if (uq.active && uq.type != it.type) {
@@ -892,7 +913,7 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             const auto q = w.buildingQueue(side);
             const bool mine = q.active && q.type == it.type;
             if (button == SDL_BUTTON_RIGHT) {
-                if (mine) triggerClickPop(itemAnimKey(it.kind, it.type));
+                if (mine) triggerCancelFlash(itemAnimKey(it.kind, it.type));
                 return mine ? SidebarAction{SidebarAction::CancelBuilding, it.type} : SidebarAction{};
             }
             if (buildingIconGreyed(q, it.type)) {
@@ -919,7 +940,9 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
                 return {SidebarAction::SpecialWeapon, beh};
             }
             if (button == SDL_BUTTON_RIGHT) {
-                triggerClickPop(itemAnimKey(it.kind, it.type));
+                const auto uq = w.unitQueueFor(side, it.type);
+                const auto aq = w.autoQueueFor(side, it.type);
+                if (uq.active || aq.infinite || aq.count > 0) triggerCancelFlash(itemAnimKey(it.kind, it.type));
                 return {SidebarAction::CancelUnit, it.type};
             }
             const auto queues = w.unitQueues(side);
