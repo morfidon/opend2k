@@ -2300,15 +2300,30 @@ void Session::glideViewOn(float wx, float wy) {
     to.y = wy - viewH_ / (2 * cam_.zoom);
     clampCamera(to, data_->scenario, viewW_, viewH_, cameraBeyond());
     camSmooth_.cancelZoom();
-    // Near (within ~1.5 views): a quick glide; farther: a cut (a long glide only smears the map).
+    // Near (within ~1.5 views): a crisp glide; farther: jump close along the travel vector
+    // and finish with a short (~125 ms) directional arrival glide to preserve spatial orientation
+    // without smearing across the whole map.
     const float vw = viewW_ / cam_.zoom, vh = viewH_ / cam_.zoom;
-    if (std::abs(to.x - cam_.x) <= 1.5f * vw && std::abs(to.y - cam_.y) <= 1.5f * vh) {
-        camSmooth_.glideTo(to.x, to.y);
+    const float dx = to.x - cam_.x, dy = to.y - cam_.y;
+    if (std::abs(dx) <= 1.5f * vw && std::abs(dy) <= 1.5f * vh) {
+        camSmooth_.glideTo(to.x, to.y, 0.055f);
     } else {
-        camSmooth_.cancelGlide();
-        camSmooth_.stop();
-        cam_.x = to.x;
-        cam_.y = to.y;
+        const float dist = std::hypot(dx, dy);
+        const float lead = 0.35f * std::min(vw, vh);
+        if (dist > lead && dist > 1.0f) {
+            render::Camera leadCam = to;
+            leadCam.x = to.x - (dx / dist) * lead;
+            leadCam.y = to.y - (dy / dist) * lead;
+            clampCamera(leadCam, data_->scenario, viewW_, viewH_, cameraBeyond());
+            cam_.x = leadCam.x;
+            cam_.y = leadCam.y;
+            camSmooth_.glideTo(to.x, to.y, 0.042f);
+        } else {
+            camSmooth_.cancelGlide();
+            camSmooth_.stop();
+            cam_.x = to.x;
+            cam_.y = to.y;
+        }
     }
 }
 

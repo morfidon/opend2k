@@ -75,7 +75,7 @@ public:
     void cancelZoom() { zooming_ = false; }
 
     // --- Glide of the view's top-left corner (2D camera position) to (x, y).
-    void glideTo(float x, float y);
+    void glideTo(float x, float y, float tau = kGlideTau);
     bool gliding() const { return gliding_; }
     void cancelGlide() { gliding_ = false; }
     // Moves (x, y) towards the glide target; false = no glide (left alone).
@@ -96,6 +96,7 @@ private:
     float zoomTarget_ = 1, anchorX_ = 0, anchorY_ = 0;
     bool gliding_ = false;
     float glideX_ = 0, glideY_ = 0;
+    float glideTau_ = kGlideTau;
 };
 
 }  // namespace d2k::render

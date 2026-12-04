@@ -81,16 +81,17 @@ float CameraSmoother::zoomStep(float zoom, float dt) {
     return z;
 }
 
-void CameraSmoother::glideTo(float x, float y) {
+void CameraSmoother::glideTo(float x, float y, float tau) {
     glideX_ = x;
     glideY_ = y;
+    glideTau_ = tau > 0.0f ? tau : kGlideTau;
     gliding_ = true;
     stop();
 }
 
 bool CameraSmoother::glideStep(float& x, float& y, float dt) {
     if (!gliding_) return false;
-    const float k = dt > 0 ? 1 - std::exp(-dt / kGlideTau) : 0.0f;
+    const float k = dt > 0 ? 1 - std::exp(-dt / glideTau_) : 0.0f;
     x += (glideX_ - x) * k;
     y += (glideY_ - y) * k;
     if (std::abs(glideX_ - x) < 0.25f && std::abs(glideY_ - y) < 0.25f) {
