@@ -5567,6 +5567,52 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         }
     }
 
+    // Devastator self-destruct countdown: accelerating crimson world-space blast-radius ring (~3 tiles).
+    {
+        const Uint64 dNow = SDL_GetTicks();
+        const float maxDelay = std::max(1.0f, float(world.rules().vars ? world.rules().vars->devastatorExplodeDelay : 40));
+        SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+        for (int si = 0; si < int(world.sides().size()); ++si) {
+            const auto& sd = world.sides()[std::size_t(si)];
+            for (int ui = sd.firstUnit; ui >= 0; ui = sd.nextObject(ui)) {
+                const auto& u = sd.units[std::size_t(ui)];
+                if (!u.alive || u.state != game::UnitState::Selfdestruct || (u.flags & game::unit_flags::kExcluded)) continue;
+                if (si != playerSide_ && (u.flags & game::unit_flags::kCloaked) && world.diplomacy(playerSide_, si) != 0) continue;
+                const float wx = float(game::fixToPixel(u.posX)), wy = float(game::fixToPixel(u.posY));
+                const int tx = int(wx) >> 5, ty = int(wy) >> 5;
+                if (!world.inBounds(tx, ty) || world.outsideSight(tx, ty) ||
+                    (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))
+                    continue;
+                const float prog = std::clamp(1.0f - float(u.byte29) / maxDelay, 0.0f, 1.0f);
+                const float freq = 0.01f + 0.028f * prog;
+                const float dp = 0.5f + 0.5f * std::sin(float(dNow) * freq);
+                const float outerRad = 96.0f * (0.95f + 0.06f * dp);
+                const float innerRad = 96.0f * std::max(0.15f, 1.0f - prog);
+                auto drawGroundCircle = [&](float rad, render::Colour col) {
+                    constexpr int kSeg = 32;
+                    SDL_FPoint pts[kSeg + 1];
+                    int n = 0;
+                    auto flush = [&] {
+                        if (n > 1) {
+                            SDL_SetRenderDrawColor(r_, col.r, col.g, col.b, col.a);
+                            SDL_RenderLines(r_, pts, n);
+                        }
+                        n = 0;
+                    };
+                    for (int k = 0; k <= kSeg; ++k) {
+                        const float a = float(k) * 6.2831853f / float(kSeg);
+                        float px = 0.0f, py = 0.0f;
+                        if (!projectWorld(wx + rad * std::cos(a), wy + rad * std::sin(a), px, py)) { flush(); continue; }
+                        pts[n++] = {px, py};
+                    }
+                    flush();
+                };
+                drawGroundCircle(outerRad, render::Colour{255, Uint8(55 + 65 * dp), 42, Uint8(std::clamp(int(145.0f + 105.0f * dp), 0, 250))});
+                drawGroundCircle(innerRad, render::Colour{255, 200, 110, Uint8(std::clamp(int(120.0f + 125.0f * prog), 0, 245))});
+            }
+        }
+    }
+
     // Trembling sandy-amber seismic ground rings at visible Wormsign / WormAttack locations (~1.5 s).
     if (!wormSeismics_.empty()) {
         const Uint64 wNow = SDL_GetTicks();
