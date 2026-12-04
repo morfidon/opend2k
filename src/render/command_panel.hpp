@@ -104,6 +104,8 @@ private:
     float panelX_ = 0;
     int outW_ = 0, outH_ = 0;
     int pressed_ = -1;
+    int btnFlashIdx_ = -1;
+    Uint64 btnFlashMs_ = 0;
     float upgradePulse_ = -1;
     bool timerShown_ = false;
     int lastCreditsSide_ = -1;

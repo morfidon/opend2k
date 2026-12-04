@@ -220,6 +220,7 @@ void CommandPanel::drawBlock(const game::World& w, int side, int cursorMode, boo
     skin_.panel({panelX_, 0, float(outW_) - panelX_, float(outH_)});
     skin_.frame({panelX_ + skin_.px(kRadarX), skin_.px(kRadarY), skin_.px(kRadarSize), skin_.px(kRadarSize)});
     const int hot = hit(mouseX, mouseY);
+    const Uint64 btnNow = SDL_GetTicks();
     static const char* const kLabels[kCount] = {"", "", "", "", "UPGRADE", "STARPORT", "OPTIONS"};
     for (int b = 0; b < kCount; ++b) {
         if (b == kOptions) continue;
@@ -229,6 +230,26 @@ void CommandPanel::drawBlock(const game::World& w, int side, int cursorMode, boo
         const State s = !on ? State::Disabled : pressed_ == b ? State::Pressed : lit ? State::Lit : hot == b ? State::Hot : State::Normal;
         const SDL_FRect rc = buttonRect(b);
         skin_.button(rc, kDefs[b].icon, s, *kLabels[b] ? tr(kLabels[b]) : "", *kLabels[b] ? skin_.px(6) : 0);
+        // Active mode breathing glow on Repair (green) / Sell (amber) buttons.
+        if ((b == kRepair && cursorMode == 2) || (b == kSell && cursorMode == 3)) {
+            const float p = 0.5f + 0.5f * std::sin(float(btnNow) * 0.008f);
+            const Colour mc = b == kRepair ? Colour{90, 235, 165, 255} : Colour{255, 185, 64, 255};
+            const float in = std::max(1.0f, skin_.px(1.0f));
+            const SDL_FRect innerRc{rc.x + in, rc.y + in, rc.w - 2.0f * in, rc.h - 2.0f * in};
+            skin_.fill(innerRc, Colour{mc.r, mc.g, mc.b, Uint8(std::clamp(int(18.0f + 42.0f * p), 0, 70))});
+            skin_.outline(innerRc, Colour{mc.r, mc.g, mc.b, Uint8(std::clamp(int(130.0f + 120.0f * p), 0, 250))},
+                          std::max(1.0f, skin_.px(1.4f)));
+        }
+        // Brief confirmation pulse when a command button is clicked.
+        if (btnFlashIdx_ == b && btnFlashMs_ > 0 && btnNow >= btnFlashMs_ && btnNow - btnFlashMs_ < 220) {
+            const float u = float(btnNow - btnFlashMs_) / 220.0f;
+            const float fade = (1.0f - u) * (1.0f - u);
+            const float in = std::max(1.0f, skin_.px(1.0f));
+            const SDL_FRect innerRc{rc.x + in, rc.y + in, rc.w - 2.0f * in, rc.h - 2.0f * in};
+            skin_.fill(innerRc, Colour{255, 236, 170, Uint8(std::clamp(int(fade * 90.0f), 0, 90))});
+            skin_.outline(rc, Colour{255, 232, 150, Uint8(std::clamp(int(fade * 245.0f), 0, 245))},
+                          std::max(1.0f, skin_.px(1.5f)));
+        }
         if (kDefs[b].key != KeyAction::None) {
             const SDL_Scancode sc = platform::actionScancode(kDefs[b].key, keys);
             if (sc != SDL_SCANCODE_UNKNOWN) {
@@ -489,6 +510,8 @@ CommandAction CommandPanel::mouseDown(float x, float y, int button, int clicks, 
     const int b = hit(x, y);
     if (b < 0 || !enabled(b, w, side)) return {};
     pressed_ = b;
+    btnFlashIdx_ = b;
+    btnFlashMs_ = SDL_GetTicks();
     switch (b) {
     case kRepair: return {CommandAction::RepairMode};
     case kSell: return {CommandAction::SellMode};
