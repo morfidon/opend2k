@@ -5373,27 +5373,58 @@ void Session::drawAlertLog() {
         case render::AlertLog::Kind::BuildingLost: what = "Building lost"; dc = {200, 60, 60, 255}; break;
         case render::AlertLog::Kind::Worm: what = "Worm sighted"; dc = {255, 196, 70, 255}; break;
         }
-        std::string label = render::tr(what);
-        if (a.count > 1) label += " x" + std::to_string(std::min(a.count, 99));
-        const int secs = int((nowMs - a.firstMs) / 1000);
+        const std::string baseLabel = render::tr(what);
+        const std::string countText = a.count > 1 ? ("x" + std::to_string(std::min(a.count, 99))) : std::string{};
+        const int secs = int((nowMs >= a.firstMs ? nowMs - a.firstMs : 0) / 1000);
         const std::string age = secs < 60 ? render::trf("%d s", secs) : render::trf("%d min", secs / 60);
-        const float lw = skin_->textW(label, ts, true), aw = skin_->textW(age, ts, false);
-        const float w = std::round(padX + dot + padX + lw + padX * 2 + aw + padX);
-        // A new row slides in from the right for ~180 ms.
-        const float in = std::clamp(float(nowMs - a.lastMs) / 180.0f, 0.0f, 1.0f);
-        const float slide = (1.0f - in) * (1.0f - in) * skin_->px(14.0f);
+        const float lw = skin_->textW(baseLabel, ts, true), aw = skin_->textW(age, ts, false);
+        const float cw = countText.empty() ? 0.0f : (skin_->textW(countText, ts * 0.9f, true) + skin_->px(8.0f));
+        const float accentW = std::max(2.0f, std::round(skin_->px(2.5f)));
+        const float w = std::round(accentW + padX + dot + padX + lw + (cw > 0.0f ? skin_->px(4.0f) + cw : 0.0f) + padX * 2 + aw + padX);
+        // Overshoot spring slide-in from the right over ~260 ms.
+        const Uint64 sinceLast = nowMs >= a.lastMs ? nowMs - a.lastMs : 0;
+        const float inT = std::clamp(float(sinceLast) / 260.0f, 0.0f, 1.0f);
+        const float spring = inT < 1.0f ? (std::exp(-inT * 6.5f) * std::cos(inT * 11.0f)) : 0.0f;
+        const float slide = spring * skin_->px(20.0f);
         const SDL_FRect rc{std::round(float(viewW_) - w - skin_->px(6.0f) + slide), y, w, rowH};
         const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
         const auto A = [alpha](int v) { return Uint8(std::clamp(int(float(v) * alpha), 0, 255)); };
-        skin_->fill(rc, hot ? render::Colour{48, 36, 22, A(238)} : render::Colour{24, 18, 12, A(200)});
-        if (hot) skin_->outline(rc, render::Colour{240, 190, 100, A(255)}, std::max(1.0f, skin_->px(1.0f)));
+        skin_->fill(rc, hot ? render::Colour{48, 36, 22, A(238)} : render::Colour{24, 18, 12, A(205)});
+        // Left threat-accent bar + brief entry/refresh flash.
+        const float flash = sinceLast < 420 ? (1.0f - float(sinceLast) / 420.0f) : 0.0f;
+        skin_->fill({rc.x, rc.y, accentW, rc.h}, render::Colour{dc.r, dc.g, dc.b, A(int(210 + 45 * flash))});
+        if (flash > 0.0f) {
+            skin_->fill(rc, render::Colour{dc.r, dc.g, dc.b, A(int(flash * 52.0f))});
+            skin_->outline(rc, render::Colour{dc.r, dc.g, dc.b, A(int(flash * 230.0f))}, std::max(1.0f, skin_->px(1.2f)));
+        } else if (hot) {
+            skin_->outline(rc, render::Colour{240, 190, 100, A(255)}, std::max(1.0f, skin_->px(1.0f)));
+        }
+        // Bottom lifetime decay bar showing remaining kShowMs duration.
+        const float lifeFrac = std::clamp(1.0f - float(sinceLast) / float(render::AlertLog::kShowMs), 0.0f, 1.0f);
+        const float barH = std::max(1.0f, std::round(skin_->px(1.5f)));
+        skin_->fill({rc.x + accentW, rc.y + rc.h - barH, std::round((rc.w - accentW) * lifeFrac), barH},
+                    render::Colour{dc.r, dc.g, dc.b, A(145)});
         // The kind's dot pulses while the alert is fresh (first 4 s after its last repeat).
-        const float fresh = std::clamp(1.0f - float(nowMs - a.lastMs) / 4000.0f, 0.0f, 1.0f);
+        const float fresh = std::clamp(1.0f - float(sinceLast) / 4000.0f, 0.0f, 1.0f);
         const float pulse = fresh * (0.5f + 0.5f * std::sin(float(nowMs) * 0.012f));
-        const SDL_FRect d{rc.x + padX, rc.y + std::round((rowH - dot) * 0.5f), dot, dot};
+        const SDL_FRect d{rc.x + accentW + padX, rc.y + std::round((rowH - dot) * 0.5f), dot, dot};
         skin_->fill(d, render::Colour{dc.r, dc.g, dc.b, A(int(170 + 85 * pulse))});
         const render::Colour text = hot ? render::UiSkin::kGold : render::UiSkin::kSand;
-        skin_->label(label, d.x + dot + padX, rc.y + (rowH - th) * 0.5f, render::Colour{text.r, text.g, text.b, A(255)}, ts, true);
+        skin_->label(baseLabel, d.x + dot + padX, rc.y + (rowH - th) * 0.5f, render::Colour{text.r, text.g, text.b, A(255)}, ts, true);
+        if (!countText.empty()) {
+            const float pop = sinceLast < 260 ? std::sin((float(sinceLast) / 260.0f) * 3.14159265f) : 0.0f;
+            const float cts = ts * 0.9f;
+            const float cth = skin_->textH(cts), ctw = skin_->textW(countText, cts, true);
+            const float extra = pop * skin_->px(1.6f);
+            const SDL_FRect pill{std::round(d.x + dot + padX + lw + skin_->px(4.0f) - extra),
+                                 std::round(rc.y + (rowH - cth) * 0.5f - skin_->px(1.0f) - extra),
+                                 std::round(ctw + skin_->px(6.0f) + 2.0f * extra),
+                                 std::round(cth + skin_->px(2.0f) + 2.0f * extra)};
+            skin_->fill(pill, render::Colour{dc.r, dc.g, dc.b, A(int(120 + 115 * pop))});
+            skin_->outline(pill, render::Colour{255, 232, 180, A(int(130 + 125 * pop))}, std::max(1.0f, skin_->px(0.8f)));
+            skin_->label(countText, pill.x + (pill.w - ctw) * 0.5f, pill.y + (pill.h - cth) * 0.5f,
+                         render::Colour{255, 248, 230, A(255)}, cts, true);
+        }
         skin_->label(age, rc.x + rc.w - padX - aw, rc.y + (rowH - th) * 0.5f, render::Colour{190, 170, 140, A(230)}, ts, false);
         alertRows_[std::size_t(alertRowN_)] = rc;
         alertRowRef_[std::size_t(alertRowN_)] = i;
