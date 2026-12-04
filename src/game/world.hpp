@@ -1093,6 +1093,7 @@ public:
     const Unit* unitAt(int pixelX, int pixelY, int& sideOut, int& indexOut, bool skipCloaked) const {
         return getUnitOnTile(pixelX, pixelY, sideOut, indexOut, skipCloaked);
     }
+    bool buildingWeaponRange(int type, bool air, std::uint32_t& radius) const;
     bool buildingCanAttackTile(const Building& b, int x, int y) const { return canBuildingAttackTile(b, x, y, false); }
     bool buildingInRangeOf(const Building& b, const Building& target) const {  // IsBuildingInRange_0 0x497530
         int ox = 0, oy = 0;

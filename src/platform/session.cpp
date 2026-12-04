@@ -3996,6 +3996,62 @@ void Session::stepSimulation(double dt) {
 
 // Placement cursor: per footprint cell, the original DATA.R16 markers (Display__DrawPlacementMarkers
 // 0x4285c0: buildable / non-buildable stripes) in Original mode, tinted squares in Enhanced.
+void Session::drawTurretRanges(const game::World& world, const render::Camera& cam) {
+    auto draw = [&](int type, int tileX, int tileY) {
+        const auto& t = world.rules().templates->bin.buildings[type];
+        if (t.specialBehavior != game::building_behaviour::kTurret) return;
+        std::uint32_t range = 0;
+        if (!world.buildingWeaponRange(type, false, range)) return;
+        const float radius = float(range & 0xffff);
+        // Combat measures from the centre of the art box's top-left tile.
+        const float cx = tileX * 32.f + 16.f, cy = tileY * 32.f + 16.f;
+        constexpr int segments = 96;
+        static const auto circle = [] {
+            std::array<SDL_FPoint, segments + 1> points{};
+            for (int i = 0; i < segments; ++i) {
+                const float angle = 6.28318530718f * float(i) / float(segments);
+                points[i] = {std::cos(angle), std::sin(angle)};
+            }
+            points.back() = points.front();
+            return points;
+        }();
+        std::array<SDL_FPoint, segments + 1> line{}, shadow{};
+        int count = 0;
+        auto stroke = [&] {
+            if (count > 1) {
+                SDL_SetRenderDrawColor(r_, 36, 31, 19, 185);
+                SDL_RenderLines(r_, shadow.data(), count);
+                SDL_SetRenderDrawColor(r_, 255, 215, 120, 235);
+                SDL_RenderLines(r_, line.data(), count);
+            }
+            count = 0;
+        };
+        for (const SDL_FPoint& p : circle) {
+            const float x = cx + radius * p.x, y = cy + radius * p.y;
+            SDL_FPoint screen{(x - cam.x) * cam.zoom, (y - cam.y) * cam.zoom};
+            if (view3d() && !view3d()->worldToScreen(x, y, 1.f, screen.x, screen.y)) {
+                stroke();
+                continue;
+            }
+            line[count] = screen;
+            shadow[count++] = {screen.x, screen.y + 1.f};
+        }
+        stroke();
+    };
+    if (placingType_ >= 0) {
+        if (mouseX_ >= 0 && mouseX_ < viewW_ && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
+            const auto [x, y] = placementTile(mouseX_, mouseY_);
+            draw(placingType_, x, y);
+        }
+        return;
+    }
+    const auto& side = world.sides()[playerSide_];
+    for (int i = side.firstBuilding; i != -1; i = side.nextObject(i)) {
+        const auto& b = side.buildings[i];
+        if (b.selected && b.health > 0) draw(b.type, b.tileX, b.tileY);
+    }
+}
+
 void Session::drawPlacement(const game::World& world) {
     if (placingType_ < 0 || mouseX_ >= viewW_ || mouseY_ < 0) return;
     const GameData& g = *data_;
@@ -4576,6 +4632,7 @@ void Session::renderFrame(Ui& ui) {
         }
     }
     if (!paused_) orderFeedback_.update(frameDt);
+    drawTurretRanges(world, cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain
         drawRallyPoint(

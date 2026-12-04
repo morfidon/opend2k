@@ -342,6 +342,7 @@ private:
     // Settings::productionQueue Extended the counted queue (re/notes/economy.md §10).
     void unitIconClick(int type, bool cancel);
     void classicMapClick(float mx, float my);  // repair / sell / weapon-target cursor modes
+    void drawTurretRanges(const game::World& world, const render::Camera& cam);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)

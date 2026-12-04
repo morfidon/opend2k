@@ -165,12 +165,17 @@ bool World::canUnitAttackTile(const Unit& u, int x, int y, bool air) const {
     return inRange(u.blockFromX * 32 + 16, u.blockFromY * 32 + 16, (x & 0xff) * 32 + 16, (y & 0xff) * 32 + 16, range);
 }
 
+bool World::buildingWeaponRange(int type, bool air, std::uint32_t& radius) const {
+    const auto& templates = rules_.templates->bin;
+    const auto& t = templates.buildings[type];
+    return t.primaryWeapon != -1 && pickRange(templates, t.primaryWeapon, t.secondaryWeapon, air, radius);
+}
+
 // CanBuildingAttackTile 0x497140: from the centre of the art box's top-left tile.
 bool World::canBuildingAttackTile(const Building& b, int x, int y, bool air) const {
     const auto& t = buildingTemplate(b);
-    if (t.primaryWeapon == -1) return false;
     std::uint32_t range = 0;
-    if (!pickRange(rules_.templates->bin, t.primaryWeapon, t.secondaryWeapon, air, range)) return false;
+    if (!buildingWeaponRange(b.type, air, range)) return false;
     return inRange(px16(b.posX) + 16, px16(b.posY) - t.artHeight + 16, (x & 0xff) * 32 + 16, (y & 0xff) * 32 + 16,
                    range);
 }
