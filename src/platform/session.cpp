@@ -750,6 +750,24 @@ game::GameEnd Session::endState() const { return myEndState(); }
 bool Session::ruleExtendedQueue() const {
     return mpGame() ? (world_->mpRules() & game::mp_rules::kExtendedQueue) != 0 : settings_.extendedQueue();
 }
+bool Session::ruleBuildPlans() const {
+    return mpGame() ? (world_->mpRules() & game::mp_rules::kBuildPlans) != 0 : settings_.extendedQueue();
+}
+
+// Build plans (not original; game/build_plans.cpp): a click on the icon of the building the yard is making
+// (not ready, not on hold - the original does nothing then) starts plan placement for it.
+void Session::buildingIconClick(int type) {
+    game::World& world = *world_;
+    const game::QueueState q = world.buildingQueue(playerSide_);
+    if (ruleBuildPlans() && q.active && q.type == type && !q.ready && !q.onHold) {
+        placingType_ = type;
+        planPlacing_ = true;
+        cursorMode_ = 0;
+        return;
+    }
+    world.orderBuildBuilding(playerSide_, type);
+}
+
 bool Session::rulePatrol() const {
     return ruleAttackMove() && (!mpGame() || (world_->mpRules() & game::mp_rules::kPatrol) != 0);
 }
@@ -2795,9 +2813,9 @@ void Session::classicAction(const render::ClassicAction& a) {
     const int side = playerSide_;
     using A = render::ClassicAction;
     switch (a.kind) {
-    case A::BuildBuilding: world.orderBuildBuilding(side, a.type); break;
+    case A::BuildBuilding: buildingIconClick(a.type); break;
     case A::CancelBuilding: world.orderCancelBuilding(side, a.type); placingType_ = -1; break;
-    case A::BeginPlacement: placingType_ = a.type; cursorMode_ = 0; break;
+    case A::BeginPlacement: placingType_ = a.type; planPlacing_ = false; cursorMode_ = 0; break;
     case A::BuildUnit: unitIconClick(a.type, false); break;
     case A::CancelUnit: unitIconClick(a.type, true); break;
     case A::SpecialWeapon: world.orderSpecialWeapon(side, a.type); break;
@@ -3146,9 +3164,9 @@ void Session::handleEvent(const SDL_Event& ev) {
                 if (phone_) phoneSidebarAction(act.kind);
                 using A = render::SidebarAction;
                 switch (act.kind) {
-                case A::BuildBuilding: world.orderBuildBuilding(side, act.type); break;
+                case A::BuildBuilding: buildingIconClick(act.type); break;
                 case A::CancelBuilding: world.orderCancelBuilding(side, act.type); placingType_ = -1; break;
-                case A::BeginPlacement: placingType_ = act.type; cursorMode_ = 0; break;
+                case A::BeginPlacement: placingType_ = act.type; planPlacing_ = false; cursorMode_ = 0; break;
                 case A::BuildUnit: unitIconClick(act.type, false); break;
                 case A::CancelUnit: unitIconClick(act.type, true); break;
                 case A::SpecialWeapon: world.orderSpecialWeapon(side, act.type); break;
@@ -3198,7 +3216,16 @@ void Session::handleEvent(const SDL_Event& ev) {
             } else if (e.button.button == SDL_BUTTON_LEFT) {
                 const auto [px, py] = placementTile(e.button.x, e.button.y);
                 std::array<bool, 16> ok{};
-                if (world.canPlaceBuilding(side, placingType_, px, py, &ok) && world.orderPlaceBuilding(side, placingType_, px, py)) {
+                if (planPlacing_) {  // build plans (not original): where the building in production will go
+                    const game::QueueState q = world.buildingQueue(side);
+                    if (q.active && q.type == placingType_ && world.canPlaceBuilding(side, placingType_, px, py, &ok) &&
+                        world.orderBuildPlan(side, placingType_, px, py, false, false)) {
+                        placingType_ = -1;
+                        planPlacing_ = false;
+                    } else {
+                        mentatSpeech("CANTBUILD", true);
+                    }
+                } else if (world.canPlaceBuilding(side, placingType_, px, py, &ok) && world.orderPlaceBuilding(side, placingType_, px, py)) {
                     const auto& pt = data_->templates.bin.buildings[placingType_];
                     const std::uint32_t rawMask =
                         pt.specialBehavior == game::building_behaviour::kConcrete ? pt.tilesOccupiedSolid : pt.tilesOccupiedAll;
@@ -5293,6 +5320,40 @@ void Session::drawAlertLog() {
     }
 }
 
+// Build plans (not original; game/build_plans.cpp): the player's planned buildings as pale blue
+// footprints with a slow breathing outline, the next one to be placed a little brighter.
+void Session::drawBuildPlans(const game::World& world) {
+    if (classicUi() || world.buildPlans().empty()) return;
+    const Uint64 nowMs = SDL_GetTicks();
+    const float camX = cam_.x, camY = cam_.y;
+    const float breathe = 0.5f + 0.5f * std::sin(float(nowMs) * 0.004f);
+    bool first = true;
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    for (const game::BuildPlan& p : world.buildPlans()) {
+        if (p.side != playerSide_ || p.type < 0) continue;
+        const auto& pt = data_->templates.bin.buildings[p.type];
+        const std::uint32_t mask =
+            pt.specialBehavior == game::building_behaviour::kConcrete ? pt.tilesOccupiedSolid : pt.tilesOccupiedAll;
+        const float k = first ? 1.0f : 0.7f;
+        first = false;
+        for (int i = 0; i < 16; ++i) {
+            if (!((mask >> i) & 1)) continue;
+            const float tx = (p.x + i % 4) * 32.0f, ty = (std::max(1, p.y) + i / 4) * 32.0f;
+            if (view3d()) {
+                view3d()->fillGroundRect(tx, ty, tx + 32, ty + 32, SDL_FColor{0.35f, 0.7f, 1.0f, (0.16f + 0.08f * breathe) * k},
+                                         SDL_FColor{0.75f, 0.9f, 1.0f, (0.35f + 0.3f * breathe) * k});
+                continue;
+            }
+            const SDL_FRect rc{std::round((tx - camX) * cam_.zoom), std::round((ty - camY) * cam_.zoom), 32 * cam_.zoom, 32 * cam_.zoom};
+            if (rc.x > viewW_ || rc.y > viewH_ || rc.x + rc.w < 0 || rc.y + rc.h < 0) continue;
+            SDL_SetRenderDrawColor(r_, 90, 170, 255, Uint8((40 + 24 * breathe) * k));
+            SDL_RenderFillRect(r_, &rc);
+            SDL_SetRenderDrawColor(r_, 190, 225, 255, Uint8((90 + 80 * breathe) * k));
+            SDL_RenderRect(r_, &rc);
+        }
+    }
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -5359,6 +5420,15 @@ void Session::drawPlacement(const game::World& world) {
         SDL_RenderFillRect(r_, &rc);
         SDL_SetRenderDrawColor(r_, 255, 255, 255, Uint8(100 + 60 * pulse));
         SDL_RenderRect(r_, &rc);
+    }
+    if (planPlacing_ && skin_ && !classicUi()) {  // build plans: say what the click does
+        const std::string tag = render::tr("Plan: placed when ready");
+        const float pad = skin_->px(3), w = skin_->textW(tag) + 2 * pad, h = skin_->lineH() + 2 * pad;
+        const float x = std::clamp(mouseX_ + skin_->px(14), 0.f, std::max(0.f, float(viewW_) - w));
+        const float y = std::clamp(mouseY_ + skin_->px(14), 0.f, std::max(0.f, float(viewH_) - h));
+        skin_->fill({x, y, w, h}, render::Colour{14, 26, 44, 225});
+        skin_->outline({x, y, w, h}, render::Colour{120, 190, 255, 220}, std::max(1.0f, skin_->px(1.0f)));
+        skin_->label(tag, x + pad, y + pad, render::Colour{200, 230, 255, 255});
     }
     if (!valid || overUi(mouseX_, mouseY_) || mouseX_ < 0 || mouseY_ >= viewH_) return;
     bool warning = false;
@@ -5972,6 +6042,7 @@ void Session::renderFrame(Ui& ui) {
     drawVeteranChevrons(world, cam);
     drawPromotions(world, cam);
     drawOffscreenThreat(cam);
+    drawBuildPlans(world);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain
         drawRallyPoint(

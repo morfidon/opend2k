@@ -1663,6 +1663,101 @@ void testBuildingPlacement() {
     CHECK(!(w->cell(3, 8).flags & 0x8000) && (w->cell(4, 9).flags & 0x10));
 }
 
+// Build plans (not original; game/build_plans.cpp): a single plan places the building in production
+// by itself when it is ready; a blocked plan waits; a line of repeat plans is built one after another;
+// a cancel drops the plans; a save round trip mid-line is identical; multiplayer needs the lobby rule.
+void testBuildPlans() {
+    EcoFixture fx;
+    auto base = [&]() {
+        auto w = fx.world(32, 32, kBuildRock);
+        w->sides()[0].cash = 5000;
+        w->addBuilding(0, kYard, 5, 5, false, true);
+        return w;
+    };
+    auto readyIn = [](World& w, int limit) {
+        for (int t = 0; t < limit; ++t) {
+            if (w.buildingQueue(0).ready) return true;
+            w.tick();
+        }
+        return w.buildingQueue(0).ready;
+    };
+    {  // single plan
+        auto w = base();
+        CHECK(w->orderBuildBuilding(0, kWind));
+        for (int k = 0; k < 5; ++k) w->tick();
+        CHECK(w->buildingQueue(0).active && !w->buildingQueue(0).ready);
+        CHECK(w->orderBuildPlan(0, kWind, 3, 8, false, false));
+        w->tick();
+        CHECK(w->buildPlans().size() == 1);
+        int sd = 0, bi = 0;
+        for (int k = 0; k < 200 && !w->buildingAt(3, 8, sd, bi); ++k) w->tick();
+        const Building* b = w->buildingAt(3, 8, sd, bi);
+        CHECK(b && b->type == kWind && !w->buildingQueue(0).active && w->buildPlans().empty());
+    }
+    {  // a blocked plan waits (the building stays ready) until the cell is free
+        auto w = base();
+        const int blocker = w->addUnit(0, kTank, 4, 9, 4, 9);
+        CHECK(w->orderBuildBuilding(0, kWind));
+        w->tick();
+        CHECK(w->orderBuildPlan(0, kWind, 3, 8, false, false));
+        CHECK(readyIn(*w, 200));
+        for (int k = 0; k < 20; ++k) w->tick();
+        CHECK(w->buildingQueue(0).ready && w->buildPlans().size() == 1);
+        w->unit(0, blocker)->posX = 20 * 32 * 65536;  // (moved away by hand: the cell flags follow below)
+        w->cell(4, 9).flags &= ~cell_flags::kAnyUnit;
+        w->tick();
+        int sd = 0, bi = 0;
+        CHECK(w->buildingAt(3, 8, sd, bi) && w->buildPlans().empty());
+    }
+    {  // a line: three plans built one after another; then a cancel drops what is left
+        auto w = base();
+        CHECK(w->orderBuildPlan(0, kWind, 8, 5, true, true));
+        CHECK(w->orderBuildPlan(0, kWind, 3, 3, true, true));
+        CHECK(w->orderBuildPlan(0, kWind, 3, 8, true, true));
+        w->tick();
+        CHECK(w->buildPlans().size() == 3 && w->buildingQueue(0).active);  // the idle yard started it
+        int placed = 0;
+        for (int k = 0; k < 1200 && placed < 3; ++k) {
+            w->tick();
+            placed = 0;
+            int sd = 0, bi = 0;
+            for (auto [x, y] : {std::pair{8, 5}, {3, 3}, {3, 8}})
+                if (const Building* b = w->buildingAt(x, y, sd, bi); b && b->type == kWind) ++placed;
+        }
+        std::printf("build plans: a line of 3 wind traps placed: %d%s", placed, "\n");
+        CHECK(placed == 3 && w->buildPlans().empty() && !w->buildingQueue(0).active);
+        CHECK(w->orderBuildPlan(0, kWind, 3, 12, true, true));
+        w->tick();
+        CHECK(w->buildingQueue(0).active);
+        w->orderCancelBuilding(0, kWind);  // on hold
+        w->tick();
+        w->orderCancelBuilding(0, kWind);  // cancelled: the plans go too
+        w->tick();
+        w->tick();
+        CHECK(w->buildPlans().empty() && !w->buildingQueue(0).active);
+    }
+    // A save round trip in the middle of a line.
+    auto orders = [](World& w, std::uint32_t step) {
+        if (step == 2) {
+            w.orderBuildPlan(0, kWind, 8, 5, true, true);
+            w.orderBuildPlan(0, kWind, 3, 3, true, true);
+            w.orderBuildPlan(0, kWind, 3, 8, true, true);
+        }
+    };
+    const RoundTripReport r = saveRoundTrip(base, 120, 900, orders, 50);
+    std::printf("save round trip build plans: %s%s", r.ok ? "identical" : r.error.c_str(), "\n");
+    CHECK(r.ok);
+    // Multiplayer: only with the lobby rule.
+    for (std::uint32_t rules : {0u, mp_rules::kBuildPlans}) {
+        auto w = base();
+        w->setHumanSides(0b011);
+        w->setMpRules(rules);
+        w->orderBuildPlan(0, kWind, 3, 8, true, true);
+        w->tick();
+        CHECK(w->buildPlans().size() == (rules ? 1u : 0u));
+    }
+}
+
 // Selling refunds half the cost when the building leaves the map; a refinery's refund
 // excludes the free harvester.
 void testSellAndRepair() {
@@ -12386,6 +12481,7 @@ int main() {
         testAttackMove();
         testPatrol();
         testVeterancy();
+        testBuildPlans();
         std::printf("%s\n", failures ? "QOL TESTS FAILED" : "qol tests passed");
         return failures ? 1 : 0;
     }
@@ -12671,6 +12767,7 @@ int main() {
     testAttackMoveSaveRoundTrip();
     testPatrol();
     testVeterancy();
+    testBuildPlans();
     testAutoQueueCounts();
     testAutoQueueOrder();
     testAutoQueueCancel();

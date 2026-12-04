@@ -556,7 +556,12 @@ void World::processOrder(const Order& o) {
     case Order::SellBuilding: sellBuilding(o.side, o.unitIndex); return;
     case Order::BuildingPick: buildingPick(o.side, o.x); return;
     case Order::BuildingCancel: buildingCancel(o.side, o.x); return;
-    case Order::PlaceBuilding: placeBuilding(o.side, o.targetIndex, o.x, o.y); return;
+    case Order::PlaceBuilding: {
+        const bool had = sides_[o.side].buildingQueue.type >= 0;
+        placeBuilding(o.side, o.targetIndex, o.x, o.y);
+        if (had && sides_[o.side].buildingQueue.type < 0) buildPlansPlaced(o.side, o.targetIndex);  // (not original)
+        return;
+    }
     case Order::UnitPick: unitPick(o.side, o.x); return;
     case Order::UnitCancel: unitCancel(o.side, o.x); return;
     case Order::AutoAdd: autoAdd(o.side, o.x, o.y); return;
@@ -594,6 +599,8 @@ void World::processOrder(const Order& o) {
         cancelMoveRoute(o.side, o.unitIndex);
         processPatrolOrder(o);
         return;  // not original (attack_move.cpp)
+    case Order::BuildPlan:
+    case Order::ClearBuildPlans: processBuildPlanOrder(o); return;  // not original (build_plans.cpp)
     default: break;
     }
     if (o.kind >= Order::CheatSetCredits) {  // not original (cheats.cpp)
@@ -775,6 +782,7 @@ void World::tick() {
     updateStorage();         // FUN_0044abe0
     revealUnitsSlice();      // FUN_0044cff0
     updateProduction();      // FUN_004467e0
+    if (!buildPlans_.empty()) updateBuildPlans();  // not original (build_plans.cpp)
     Side& s = sides_[gameTicks_ & 7];
     if (s.participates) {
         updatePickupQueue(s);  // FUN_0046d180

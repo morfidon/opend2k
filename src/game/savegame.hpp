@@ -34,7 +34,7 @@ class World;
 
 inline constexpr char kSaveMagic[8] = {'D', '2', 'K', 'S', 'A', 'V', 'E', '\0'};
 // Version 13 adds pending movement routes when present.
-inline constexpr std::uint32_t kSaveVersion = 15;  // 2: cheat state (World::cheats_); 3: Side::autoQueue;
+inline constexpr std::uint32_t kSaveVersion = 16;  // 2: cheat state (World::cheats_); 3: Side::autoQueue;
                                                   // 4: community extended events (World::ext_, tags);
                                                   // 5: cheat reinforcements, rally points, Order payload
                                                   // 6: play as any side (World::scriptSide_, SaveMeta::playAsSide)
@@ -64,6 +64,7 @@ inline constexpr std::uint32_t kSaveVersion = 15;  // 2: cheat state (World::che
                                                   //    same world section as version 13
                                                   // 15: veterancy in the QOL tail (World::veterancy_, the
                                                   //    single-player rule, and World::vets_)
+                                                  // 16: build plans in the QOL tail (World::buildPlans_)
 inline constexpr std::uint32_t kOldestSaveVersion = 6;
 
 struct SaveError : std::runtime_error {

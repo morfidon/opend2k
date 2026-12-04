@@ -737,6 +737,7 @@ inline constexpr std::uint32_t kTacticalPause = 1u << 6;    // pause requests (f
 inline constexpr std::uint32_t kDynamicFog = 1u << 7;
 inline constexpr std::uint32_t kPatrol = 1u << 8;           // patrol orders (with attack-move: they are attack-moves)
 inline constexpr std::uint32_t kVeterancy = 1u << 9;        // units gain ranks from kills (veterancy.cpp)
+inline constexpr std::uint32_t kBuildPlans = 1u << 10;      // place buildings ahead / wall lines (build_plans.cpp)
 // (Cheats have no bit: always off in multiplayer - cheat orders are dropped.)
 }  // namespace mp_rules
 
@@ -844,6 +845,11 @@ struct PromotionEvent {
     std::uint32_t tick = 0;
     int side = 0, unit = 0, rank = 0;
     int x = 0, y = 0;  // pixels
+};
+// A planned building (not original; build_plans.cpp): placed by itself when its type is ready.
+struct BuildPlan {
+    int side = 0, type = 0, x = 0, y = 0;  // top-left tile of the footprint
+    bool repeat = false;                   // a line segment: an idle yard starts the type again
 };
 struct PatrolRoute {
     int side = 0, unit = kNoIndex, type = 0;
@@ -1101,7 +1107,17 @@ public:
     const std::vector<PatrolRoute>& patrols() const { return patrols_; }
     bool isPatrolling(int side, int unitIndex) const;
     // Whether the save's QOL tail (v14+, savegame.cpp) has anything to hold.
-    bool qolTailPresent() const { return !patrols_.empty() || veterancy_ || !vets_.empty(); }
+    bool qolTailPresent() const { return !patrols_.empty() || veterancy_ || !vets_.empty() || !buildPlans_.empty(); }
+
+    // ===================================================================================
+    // Build plans (not original; build_plans.cpp): mark where a building goes before it is ready
+    // (single plan), or a line of walls (repeat plans the yard builds one after another).
+    // append: keep the side's other plans; repeat: a line segment. Multiplayer: mp_rules::kBuildPlans.
+    // ===================================================================================
+    bool orderBuildPlan(int side, int type, int tileX, int tileY, bool append, bool repeat);
+    bool orderClearBuildPlans(int side);
+    bool buildPlansOn() const;
+    const std::vector<BuildPlan>& buildPlans() const { return buildPlans_; }
 
     // ===================================================================================
     // Veterancy (not original; veterancy.cpp): units gain ranks 1..3 from kills (kVetKills); each
@@ -1441,6 +1457,8 @@ public:
             AttackMove,              // not original (attack_move.cpp); x/y = destination tile
             AppendMove,          // x/y = next ground waypoint
             Patrol,              // not original (attack_move.cpp): x/y = the far end; the near end is the unit's tile
+            BuildPlan,           // not original (build_plans.cpp): x/y tile, targetIndex = type, unitIndex = 1 append | 2 repeat
+            ClearBuildPlans,     // not original (build_plans.cpp): the side's plans
         } kind;
         int side, unitIndex, x, y;
         int targetSide = 0, targetIndex = kNoIndex;
@@ -1942,6 +1960,11 @@ private:
     bool veterancy_ = false;                 // not original (veterancy.cpp): the single-player rule; saved from v15
     std::vector<VetRecord> vets_;            // not original (veterancy.cpp); saved from v15 (the QOL tail)
     std::vector<PromotionEvent> promotions_; // render-only output (not saved, never read by the model)
+    std::vector<BuildPlan> buildPlans_;      // not original (build_plans.cpp); saved from v16 (the QOL tail)
+    void processBuildPlanOrder(const Order& o);
+    void buildPlansPlaced(int side, int type);
+    void buildPlansCancelled(int side, int type);
+    void updateBuildPlans();
     const VetRecord* vetRecord(int side, int unitIndex) const;
     void vetCreditKill(int side, int firer);
     std::uint32_t vetScaleDamage(std::uint32_t dmg, int firerRank, int victimRank) const;

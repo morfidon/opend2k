@@ -75,7 +75,7 @@ template <class T, class A> struct IsStdVector<std::vector<T, A>> : std::true_ty
 constexpr std::uint32_t kMaxElements = 1u << 20;
 constexpr std::uint32_t kModernTailMagic = 0x4E444F4D;  // "MODN"
 constexpr std::uint32_t kMpTailMagic = 0x4D4C5550;      // "PULM": several human sides (v11)
-constexpr std::uint32_t kQolTailMagic = 0x4C4F5150;     // "PQOL": patrols (v14), veterancy (v15) - present only when used
+constexpr std::uint32_t kQolTailMagic = 0x4C4F5150;     // "PQOL": patrols (v14), veterancy (v15), build plans (v16) - present only when used
 
 
 struct CountAr {
@@ -305,6 +305,7 @@ struct SaveAccess {
     }
     template <class Ar> static constexpr void io(Ar& ar, PatrolRoute& p) { ar(p.side, p.unit, p.type, p.ax, p.ay, p.bx, p.by); }
     template <class Ar> static constexpr void io(Ar& ar, VetRecord& v) { ar(v.side, v.unit, v.type, v.kills, v.rank); }
+    template <class Ar> static constexpr void io(Ar& ar, BuildPlan& p) { ar(p.side, p.type, p.x, p.y, p.repeat); }
     template <class Ar> static constexpr void io(Ar& ar, Random& r) {
         std::uint32_t seed = r.seed();
         ar(seed);
@@ -399,10 +400,13 @@ struct SaveAccess {
                 w.veterancy_ = false;
                 w.vets_.clear();
             }
+            if (ar.version >= 16) ar(w.buildPlans_);  // v16: build plans
+            else w.buildPlans_.clear();
         } else {
             w.patrols_.clear();
             w.veterancy_ = false;
             w.vets_.clear();
+            w.buildPlans_.clear();
         }
     }
     template <class Ar> static constexpr void io(Ar& ar, World::MpState& m) {
@@ -637,6 +641,7 @@ D2K_SAVE_FIELDS(RallyPending);
 D2K_SAVE_FIELDS(AttackMove);
 D2K_SAVE_FIELDS(PatrolRoute);
 D2K_SAVE_FIELDS(VetRecord);
+D2K_SAVE_FIELDS(BuildPlan);
 D2K_SAVE_FIELDS(ExtVariable);
 D2K_SAVE_FIELDS(ExtMission);
 D2K_SAVE_FIELDS(SaveAccess::MpState);
@@ -654,7 +659,7 @@ D2K_SAVE_SIZE(Bullet, 92);
 D2K_SAVE_SIZE(Explosion, 56);
 D2K_SAVE_SIZE(Side, 5120);  // (links: a vector since v8)
 D2K_SAVE_SIZE(PathFinder, 24068);
-D2K_SAVE_SIZE(World, 132416);  // (+24: kills_, render only; +24: patrols_, v14 QOL tail; +8 veterancy_ (padded) +24 vets_, v15; +24 promotions_, render only; +8: netWorms_, not saved - from the setup; +248: MpState, saved in the multiplayer tail; viewSide_: presentation, not saved; Modern movement scratch: not saved; +8: Rules::ext and Rules::unlimitedObjects, not saved - set by the loader; orderUnitLimit_: a UI setting, not saved)
+D2K_SAVE_SIZE(World, 132440);  // (+24: buildPlans_, v16 QOL tail; +24: kills_, render only; +24: patrols_, v14 QOL tail; +8 veterancy_ (padded) +24 vets_, v15; +24 promotions_, render only; +8: netWorms_, not saved - from the setup; +248: MpState, saved in the multiplayer tail; viewSide_: presentation, not saved; Modern movement scratch: not saved; +8: Rules::ext and Rules::unlimitedObjects, not saved - set by the loader; orderUnitLimit_: a UI setting, not saved)
 #undef D2K_SAVE_SIZE
 #endif
 

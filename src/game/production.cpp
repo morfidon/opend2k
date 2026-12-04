@@ -574,6 +574,7 @@ void World::buildingCancel(int side, int type) {
         mentat(side, "ONHOLD", false);
     } else {
         returnCredits(side, static_cast<std::int32_t>((q.progress * buildingCost(q.type, 0, side)) / kBuildDone));
+        buildPlansCancelled(side, q.type);  // not original (build_plans.cpp)
         q.type = -1;
         mentat(side, "CANCELLED", false);
     }

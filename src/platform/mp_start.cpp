@@ -17,6 +17,7 @@ std::uint32_t lobbyRulesOf(const Settings& s) {
     if (s.unlimitedOrders) v |= r::kUnlimitedOrders;
     if (s.tacticalPause) v |= r::kTacticalPause;
     if (s.veterancy) v |= r::kVeterancy;
+    if (s.extendedQueue()) v |= r::kBuildPlans;  // (build plans go with the extended queue)
     return v;
 }
 

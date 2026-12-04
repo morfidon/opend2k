@@ -146,6 +146,7 @@ std::vector<std::pair<std::string, std::string>> mpRulesRows(const game::MpStart
     onOff("Attack-move", r::kAttackMove, "Off", "On");
     onOff("Patrol", r::kPatrol, "Off", "On");
     onOff("Veterancy", r::kVeterancy, "Off", "On");
+    onOff("Build plans", r::kBuildPlans, "Off", "On");
     onOff("Unit limit", r::kUnlimitedUnits, "Original", "Unlimited");
     onOff("Tactical pause", r::kTacticalPause, "Off", "On");
     out.emplace_back(tr("Pauses per player"), m.unlimitedPauses() ? std::string(tr("Unlimited")) : std::to_string(m.pausesPerPlayer));
@@ -1683,6 +1684,7 @@ MenuResult Menu::pageLobby() {
         flag("Attack-move", game::mp_rules::kAttackMove, "Off", "On", "Let units engage enemies on the way to their destination.");
         flag("Patrol", game::mp_rules::kPatrol, "Off", "On", "Let units attack-move back and forth between two points (W). Needs attack-move.");
         flag("Veterancy", game::mp_rules::kVeterancy, "Off", "On", "Units that score kills gain ranks: more damage, less damage taken; elite units repair themselves.");
+        flag("Build plans", game::mp_rules::kBuildPlans, "Off", "On", "Mark where a building in production goes, and drag walls into lines the yard builds one by one.");
         flag("Unit limit", game::mp_rules::kUnlimitedUnits, "Original", "Unlimited", "Keep or remove the original unit cap.");
         // Pausing: without the tactical pause the shared pause (anyone, the game stops, no orders); with it the host
         // sets who may pause, how long a pause may last and whether orders may be given while paused.

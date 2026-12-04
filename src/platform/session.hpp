@@ -554,6 +554,7 @@ private:
     bool attackMoveArmed_ = false;
     bool patrolArmed_ = false;  // with attackMoveArmed_: the armed click is a patrol (W), not an attack-move
     bool patrolPending() const { return attackMoveArmed_ && patrolArmed_; }
+    bool planPlacing_ = false;  // with placingType_: the click plans the building in production (build plans)
     bool attackMoveHeld() const;
     bool attackMoveActive() const;
     bool attackMoveClick(float wx, float wy);
@@ -639,7 +640,10 @@ private:
     std::string chatText_;
     bool ruleExtendedQueue() const;
     bool ruleAttackMove() const;
-    bool rulePatrol() const;  // patrol orders (W): with attack-move; multiplayer: also the lobby's Patrol rule
+    bool rulePatrol() const;
+    bool ruleBuildPlans() const;  // build plans (game/build_plans.cpp): Extended queue; multiplayer: the lobby rule
+    void buildingIconClick(int type);  // the sidebar's BuildBuilding: start / resume, or plan the one in production
+    void drawBuildPlans(const game::World& world);  // the side's planned buildings on the ground  // patrol orders (W): with attack-move; multiplayer: also the lobby's Patrol rule
     bool ruleCheats() const;
     bool ruleTacticalPause() const;
     int ruleTicksPerSecond() const;
