@@ -43,7 +43,17 @@ bool Sidebar::contains(float x, float y) const { return inRect(area_, x, y) || i
 void Sidebar::scrollBy(float px) {
     const int t = int(tab_);
     const float maxS = std::max(0.0f, contentH_ - (tray_.h - skin_.px(6)));
-    scrollTarget_[t] = std::clamp(scrollTarget_[t] + px, 0.0f, maxS);
+    const float next = scrollTarget_[t] + px;
+    if (maxS > 0.5f) {
+        if (px < -0.5f && next < 0.0f && scrollTarget_[t] <= 0.5f) {
+            overscrollEdge_ = -1;
+            overscrollMs_ = SDL_GetTicks();
+        } else if (px > 0.5f && next > maxS && scrollTarget_[t] >= maxS - 0.5f) {
+            overscrollEdge_ = 1;
+            overscrollMs_ = SDL_GetTicks();
+        }
+    }
+    scrollTarget_[t] = std::clamp(next, 0.0f, maxS);
     scroll_[t] = std::clamp(scroll_[t], 0.0f, maxS);
 }
 
@@ -108,6 +118,8 @@ void Sidebar::reset() {
     seenUnlockKeys_.clear();
     freshUnlocks_.clear();
     tabSwitchMs_ = 0;
+    overscrollEdge_ = 0;
+    overscrollMs_ = 0;
 }
 
 void Sidebar::updateUnlocks(const game::World& w, int side, Uint64 now) {
@@ -1001,6 +1013,17 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     if (s > 0) for (int i = 0; i < 4; ++i) skin_.fill({inner.x, inner.y + i * k, inner.w, k}, Colour{0, 0, 0, Uint8(120 - 30 * i)});
     if (s + inner.h < contentH_ - 1)
         for (int i = 0; i < 4; ++i) skin_.fill({inner.x, inner.y + inner.h - (i + 1) * k, inner.w, k}, Colour{0, 0, 0, Uint8(120 - 30 * i)});
+    // Overscroll edge glow when bumping the top or bottom of a scrollable list.
+    if (overscrollEdge_ != 0 && overscrollMs_ > 0 && now >= overscrollMs_ && now - overscrollMs_ < 220) {
+        const float u = float(now - overscrollMs_) / 220.0f;
+        const float fade = (1.0f - u) * (1.0f - u);
+        const Colour ac = skin_.accent();
+        for (int i = 0; i < 5; ++i) {
+            const float stripA = fade * (1.0f - float(i) / 5.0f) * 150.0f;
+            const float sy = overscrollEdge_ < 0 ? (inner.y + i * k) : (inner.y + inner.h - (i + 1) * k);
+            skin_.fill({inner.x, sy, inner.w, k}, Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(stripA), 0, 160))});
+        }
+    }
     drawFooter(mouseX, mouseY);
 }
 
@@ -1015,6 +1038,7 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
         const bool leaving = tab_ == Tab::Special;
         tab_ = Tab(i);
         tabSwitchMs_ = SDL_GetTicks();
+        overscrollEdge_ = 0;
         section_ = Section::None;
         return leaving && picked ? SidebarAction{SidebarAction::StarportCancel} : SidebarAction{};
     }

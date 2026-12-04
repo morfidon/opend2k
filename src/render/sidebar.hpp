@@ -95,7 +95,10 @@ private:
         SDL_FRect rc{};
     };
     void jump(Section s) {
-        if (tab_ != Tab::Special || section_ != s) tabSwitchMs_ = SDL_GetTicks();
+        if (tab_ != Tab::Special || section_ != s) {
+            tabSwitchMs_ = SDL_GetTicks();
+            overscrollEdge_ = 0;
+        }
         tab_ = Tab::Special;
         section_ = s;
         jumpPending_ = true;
@@ -151,6 +154,8 @@ private:
     bool jumpPending_ = false;
     float scroll_[4] = {0, 0, 0, 0};
     float scrollTarget_[4] = {0, 0, 0, 0};
+    int overscrollEdge_ = 0;       // -1 top edge hit, +1 bottom edge hit
+    Uint64 overscrollMs_ = 0;
     float tabIndicatorX_ = -1.0f;
     float tabIndicatorVel_ = 0.0f;
     Uint64 tabSwitchMs_ = 0;
