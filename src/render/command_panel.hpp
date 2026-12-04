@@ -67,8 +67,16 @@ private:
     SDL_FRect timerRect() const;
 
     struct ArmyGroup { int type, count; float hpFrac; };
+    struct ArmyHpTrack {
+        int type = -1;
+        int lastCount = 0;
+        float lastHpFrac = 1.0f;
+        Uint64 dmgMs = 0;
+    };
     static constexpr int kArmyPage = 5;
     std::vector<ArmyGroup> army_;
+    std::vector<ArmyHpTrack> armyHp_;
+    int lastArmySide_ = -1;
     int armyStart_ = 0;
     int lastArmyType_ = -1;
     SDL_FRect lastArmyRect_{};

@@ -57,6 +57,30 @@ void CommandPanel::updateArmy(const game::World& w, int side) {
             const float frac = hpMax[type] > 0 ? std::clamp(float(double(hpSum[type]) / double(hpMax[type])), 0.0f, 1.0f) : 1.0f;
             army_.push_back({type, counts[type], frac});
         }
+    const Uint64 nowMs = SDL_GetTicks();
+    if (lastArmySide_ != side || army_.empty()) {
+        lastArmySide_ = side;
+        armyHp_.clear();
+    } else {
+        for (const auto& g : army_) {
+            auto it = std::find_if(armyHp_.begin(), armyHp_.end(),
+                                   [&](const ArmyHpTrack& t) { return t.type == g.type; });
+            if (it == armyHp_.end()) {
+                armyHp_.push_back({g.type, g.count, g.hpFrac, 0});
+            } else {
+                if (g.count < it->lastCount || (g.count == it->lastCount && g.hpFrac < it->lastHpFrac - 0.015f))
+                    it->dmgMs = nowMs;
+                it->lastCount = g.count;
+                it->lastHpFrac = g.hpFrac;
+            }
+        }
+        // Drop types no longer in the selection so re-selecting them later starts fresh.
+        armyHp_.erase(
+            std::remove_if(armyHp_.begin(), armyHp_.end(), [&](const ArmyHpTrack& t) {
+                return std::none_of(army_.begin(), army_.end(), [&](const ArmyGroup& g) { return g.type == t.type; });
+            }),
+            armyHp_.end());
+    }
     if (armyStart_ >= int(army_.size()) || army_.size() <= kArmyPage) armyStart_ = 0;
 }
 
@@ -106,9 +130,24 @@ void CommandPanel::drawArmy(const game::World& w, int side, SpriteCache& icons, 
                         : group.hpFrac > 0.25f ? Colour{245, 200, 50, 240}
                                                : Colour{240, 55, 40, 240};
         skin_.fill({hpBar.x, hpBar.y, std::round(hpBar.w * group.hpFrac), hpBar.h}, hc);
-        if (pop > 0.0f)
+        if (pop > 0.0f) {
+            const float u = std::clamp(float(nowMs - armyPopMs_) / 130.0f, 0.0f, 1.0f);
+            const float sweepW = inner.w * 0.42f;
+            const float sx0 = inner.x + u * (inner.w - sweepW);
+            skin_.fill({sx0, inner.y, sweepW, inner.h}, Colour{255, 240, 175, Uint8(std::clamp(int(pop * 110.0f), 0, 110))});
             skin_.outline(rect, Colour{255, 224, 130, Uint8(std::clamp(int(pop * 235.0f), 0, 235))},
                           std::max(1.0f, skin_.px(1.2f)));
+        }
+        // Brief red damage rim + tint flash when units of this selected type lose HP or die.
+        auto hitIt = std::find_if(armyHp_.begin(), armyHp_.end(),
+                                  [&](const ArmyHpTrack& t) { return t.type == group.type; });
+        if (hitIt != armyHp_.end() && hitIt->dmgMs > 0 && nowMs >= hitIt->dmgMs && nowMs - hitIt->dmgMs < 380) {
+            const float u = float(nowMs - hitIt->dmgMs) / 380.0f;
+            const float fade = (1.0f - u) * (1.0f - u);
+            skin_.fill(inner, Colour{255, 48, 36, Uint8(std::clamp(int(fade * 95.0f), 0, 95))});
+            skin_.outline(rect, Colour{255, 76, 56, Uint8(std::clamp(int(fade * 245.0f), 0, 245))},
+                          std::max(1.0f, skin_.px(1.3f)));
+        }
         const auto count = std::to_string(group.count);
         const float scale = skin_.ts(), width = skin_.textW(count, scale, true), height = skin_.textH(scale);
         const float x = inner.x + inner.w - width, y = inner.y + inner.h - height - bh;
