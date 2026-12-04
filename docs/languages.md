@@ -1,10 +1,9 @@
 # Languages
 
-One setting picks the game language: **English / Français / Deutsch / Español / Русский (PS1) /
+One setting picks the game language: **English / Français / Deutsch / Español / Polski / Русский (PS1) /
 Русский (перевод) / Русский (AI, оригинальные голоса)**. It switches text, fonts, the sidebar art, speech and cutscenes together. An
-optional *Advanced* mix takes each of Text / Voices / Cutscenes from any language. Everything comes from
-the player's own files at runtime. Nothing of it is in the repository. The one exception is the optional
-download of OpenD2K's own Russian AI voices (below), which contains only voice files made for OpenD2K.
+optional *Advanced* mix takes each of Text / Voices / Cutscenes from any language. OpenD2K includes its interface translations and Polish game labels. Original game assets come from the player's files.
+OpenD2K's own Russian AI voices are available separately (below).
 
 Code: `src/formats/language.*` (model, detection, file resolution, encodings; no SDL, tested by
 `formats_test`), `src/platform/language.*` (the active language and the loaders), speech from the PS1
@@ -15,6 +14,7 @@ disc in `src/formats/ps1_sound.*` (docs/ps1-assets.md "Speech slots → PC sampl
 | Language | Text + fonts | Sidebar art | Voices | Cutscenes |
 |---|---|---|---|---|
 | English | `UI_DATA/Text.UIB`, `FONT.FNT`, `FONTCOL.FNT`, `bin/FONT.BIN` | `UI_ENG.R16` | `GAMESFXEng/` (else `GAMESFX/`) | `*_E.VQA` |
+| Polski (`pl`) | Built-in Polish interface, unit and building names, and selected game messages. Untranslated mission text uses the original data. | Original sidebar art and bitmap fonts | English by default | English by default |
 | Français / Deutsch / Español | `Text{Fre,Ger,Spa}.UIB`, `FONT{..}.FNT`, `FONTCOL{..}.FNT`, `bin/FONT{..}.BIN` | `ui_{FRE,GER,SPA}.r16` | `GAMESFX{Fre,Ger,Spa}/` (AUDs and its `SOUND.RS`) | `*_{F,G,S}.VQA` (else English) |
 | Русский (перевод) | translation folder: `Ui_data/Text.uib` (CP1251), `font.fnt`, `fontcol.fnt`, `Bin/Font.bin` | `UI_RUS.R16` (in the Gruntmods data) | translation `GAMESFX/*.AUD` ("Stream" dub) | translation `MOVIES/*_E.vqa` (Russian dub) |
 | Русский (PS1) | as Русский (перевод) (English without the folder) | `UI_RUS.R16` | the Russian PS1 disc's speech banks | the Russian PS1 disc's STR movies first |

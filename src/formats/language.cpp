@@ -31,6 +31,7 @@ constexpr Info kInfo[kCount] = {
      "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9 (\xD0\xBF\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB2\xD0\xBE\xD0\xB4)",
      "Russian (translation)", "Rus", 'e'},
     {Id::RussianAi, "ru-ai", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9 (AI, \xD0\xBE\xD1\x80\xD0\xB8\xD0\xB3\xD0\xB8\xD0\xBD\xD0\xB0\xD0\xBB\xD1\x8C\xD0\xBD\xD1\x8B\xD0\xB5 \xD0\xB3\xD0\xBE\xD0\xBB\xD0\xBE\xD1\x81\xD0\xB0)", "Russian (AI voices)", "Rus", 'e'},
+    {Id::Polish, "pl", "Polski", "Polish", "Pol", 'e'},
 };
 const Info& info(Id id) { return kInfo[static_cast<int>(id)]; }
 
@@ -45,6 +46,19 @@ constexpr std::uint16_t kCp1251[128] = {
     0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437, 0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E, 0x043F,
     0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447, 0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
 };
+constexpr std::uint16_t kCp1250[128] = {
+    0x20ac, 0, 0x201a, 0, 0x201e, 0x2026, 0x2020, 0x2021, 0, 0x2030, 0x160, 0x2039,
+    0x15a, 0x164, 0x17d, 0x179, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+    0, 0x2122, 0x161, 0x203a, 0x15b, 0x165, 0x17e, 0x17a, 0xa0, 0x2c7, 0x2d8, 0x141,
+    0xa4, 0x104, 0xa6, 0xa7, 0xa8, 0xa9, 0x15e, 0xab, 0xac, 0xad, 0xae, 0x17b,
+    0xb0, 0xb1, 0x2db, 0x142, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0x105, 0x15f, 0xbb,
+    0x13d, 0x2dd, 0x13e, 0x17c, 0x154, 0xc1, 0xc2, 0x102, 0xc4, 0x139, 0x106, 0xc7,
+    0x10c, 0xc9, 0x118, 0xcb, 0x11a, 0xcd, 0xce, 0x10e, 0x110, 0x143, 0x147, 0xd3,
+    0xd4, 0x150, 0xd6, 0xd7, 0x158, 0x16e, 0xda, 0x170, 0xdc, 0xdd, 0x162, 0xdf,
+    0x155, 0xe1, 0xe2, 0x103, 0xe4, 0x13a, 0x107, 0xe7, 0x10d, 0xe9, 0x119, 0xeb,
+    0x11b, 0xed, 0xee, 0x10f, 0x111, 0x144, 0x148, 0xf3, 0xf4, 0x151, 0xf6, 0xf7,
+    0x159, 0x16f, 0xfa, 0x171, 0xfc, 0xfd, 0x163, 0x2d9,
+};
 constexpr std::uint16_t kCp1252[32] = {
     0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
     0,      0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
@@ -52,6 +66,7 @@ constexpr std::uint16_t kCp1252[32] = {
 
 std::uint32_t decodeByte(unsigned char b, int cp) {
     if (b < 0x80) return b;
+    if (cp == 1250) return kCp1250[b - 0x80];
     if (cp == 1251) return kCp1251[b - 0x80];
     if (b < 0xA0) return kCp1252[b - 0x80];
     return b;  // CP1252 0xA0..0xFF = Latin-1
@@ -66,6 +81,25 @@ int encodeChar(std::uint32_t u, int cp) {
 
 // Transliteration for characters a code page lacks.
 std::string translit(std::uint32_t u) {
+    // The original Latin bitmap fonts lack Central European glyphs.
+    switch (u) {
+    case 0x104: return "A";
+    case 0x105: return "a";
+    case 0x106: return "C";
+    case 0x107: return "c";
+    case 0x118: return "E";
+    case 0x119: return "e";
+    case 0x141: return "L";
+    case 0x142: return "l";
+    case 0x143: return "N";
+    case 0x144: return "n";
+    case 0x15a: return "S";
+    case 0x15b: return "s";
+    case 0x179: return "Z";
+    case 0x17a: return "z";
+    case 0x17b: return "Z";
+    case 0x17c: return "z";
+    }
     // Latin-1 letters -> base letter (for CP1251 fonts).
     static const char* const kLatin = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
     if (u >= 0xC0 && u <= 0xFF) {
@@ -202,12 +236,13 @@ const char* campaignSuffix(Id id) {
         case Id::French: return "fr";
         case Id::German: return "de";
         case Id::Spanish: return "es";
+        case Id::Polish: return "pl";
         case Id::English: return "";
         default: return "ru";
     }
 }
 
-int codepageOf(Id id) { return isRussian(id) ? 1251 : 1252; }
+int codepageOf(Id id) { return id == Id::Polish ? 1250 : isRussian(id) ? 1251 : 1252; }
 
 std::string displayName(Id id, int cp, bool brief) {
     const char* n = brief && id == Id::RussianAi ? "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9 (AI)" : nativeName(id);
@@ -243,6 +278,19 @@ std::string upper(std::string s, int cp) {
     for (auto& ch : s) {
         const unsigned char c = static_cast<unsigned char>(ch);
         if (c >= 'a' && c <= 'z') ch = static_cast<char>(c - 32);
+        else if (cp == 1250) {
+            switch (c) {
+            case 0xb9: ch = static_cast<char>(0xa5); break;
+            case 0xe6: ch = static_cast<char>(0xc6); break;
+            case 0xea: ch = static_cast<char>(0xca); break;
+            case 0xb3: ch = static_cast<char>(0xa3); break;
+            case 0xf1: ch = static_cast<char>(0xd1); break;
+            case 0xf3: ch = static_cast<char>(0xd3); break;
+            case 0x9c: ch = static_cast<char>(0x8c); break;
+            case 0x9f: ch = static_cast<char>(0x8f); break;
+            case 0xbf: ch = static_cast<char>(0xaf); break;
+            }
+        }
         else if (c >= 0xE0 && (cp == 1251 || (c != 0xF7 && c != 0xFF))) ch = static_cast<char>(c - 32);  // а-я / à-þ
         else if (cp == 1251 && c == 0xB8) ch = static_cast<char>(0xA8);                 // ё
     }
@@ -250,7 +298,7 @@ std::string upper(std::string s, int cp) {
 }
 
 int activeCodepage() { return gActiveCodepage; }
-void setActiveCodepage(int cp) { gActiveCodepage = cp == 1251 ? 1251 : 1252; }
+void setActiveCodepage(int cp) { gActiveCodepage = cp == 1250 || cp == 1251 ? cp : 1252; }
 
 namespace {
 bool gBitmapFontsCyrillic = false;
@@ -415,6 +463,9 @@ std::string findAiVoices(const std::string& root) {
 Availability availability(Id id, const Sources& s) {
     Availability a;
     switch (id) {
+    case Id::Polish:
+        a.text = true;  // Built-in text; audio and movies use the English fallback.
+        break;
     case Id::English:
         a.text = !s.dataDir.empty();
         a.voices = !s.dataDir.empty();
@@ -496,7 +547,7 @@ Resolved resolve(const Selection& sel, const Sources& s) {
             r.sel.text = Id::English;
             r.codepage = 1252;
         }
-    } else if (text != Id::English) {
+    } else if (text != Id::English && text != Id::Polish) {
         const std::string suf = info(text).suffix;
         r.textUib = gruntmodsText(s.dataDir, text);
         r.fontFnt = findFileNoCase(s.dataDir, "FONT" + suf + ".FNT");
@@ -521,7 +572,8 @@ Resolved resolve(const Selection& sel, const Sources& s) {
     }
     else r.voicesDir = gruntmodsVoices(s.dataDir, voices);
     // Cutscenes.
-    const Id movies = sel.movies;
+    const Id movies = sel.movies == Id::Polish ? Id::English : sel.movies;
+    r.sel.movies = movies;
     r.movieLetter = info(movies).movie;
     if ((movies == Id::RussianPc || movies == Id::RussianAi) && !s.translation.moviesDir.empty())
         r.movieDirs.push_back(s.translation.moviesDir);

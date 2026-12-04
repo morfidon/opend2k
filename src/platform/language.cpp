@@ -184,16 +184,24 @@ formats::StringTable loadGameText(const std::string& dataDir, const std::string&
     // ones draw right with the language's font ("Grâce" not "Grвce" with the Cyrillic one).
     const int baseCp = basePath.empty() || basePath == textPath ? 1252 : lang::detectCodepage(base);
     lang::recodeValues(base, baseCp, r.codepage);
-    if (r.textUib.empty() && r.ownTextTsv.empty()) return base;
+    const bool polish = r.sel.text == lang::Id::Polish;
+    if (!polish && r.textUib.empty() && r.ownTextTsv.empty()) return base;
     try {
         formats::StringTable translated;
-        if (!r.ownTextTsv.empty()) {
+        if (polish || !r.ownTextTsv.empty()) {
             // OpenD2K's own text: our values over the English Text.UIB (same keys, order and repeats), then merged
             // like a translation (a mission's own table gets only the keys equal to the English text).
             formats::StringTable english = textPath.empty() ? formats::StringTable{} : formats::loadUib(textPath);
             lang::recodeValues(english, 1252, r.codepage);
-            const auto bytes = formats::readFile(r.ownTextTsv);
-            translated = lang::applyOwnText(english, lang::parseOwnText(std::string(bytes.begin(), bytes.end())), r.codepage);
+            if (polish) {
+                static const lang::OwnText text{{
+#include "formats/game_text_pl.inc"
+                }};
+                translated = lang::applyOwnText(english, text, r.codepage);
+            } else {
+                const auto bytes = formats::readFile(r.ownTextTsv);
+                translated = lang::applyOwnText(english, lang::parseOwnText(std::string(bytes.begin(), bytes.end())), r.codepage);
+            }
             if (basePath.empty() || basePath == textPath) return lang::mergeTranslation(base, base, translated);
             return lang::mergeTranslation(base, english, translated);
         }
@@ -228,6 +236,14 @@ formats::Font loadGameFont(const std::string& dataDir, bool col) {
     // The Russian map draws 0x92 (CP1251 right quote, used as an apostrophe in the text) as a
     // space; draw it as the apostrophe.
     if (r.codepage == 1251 && f.charMap[0x92] == 0x20) f.charMap[0x92] = f.charMap[static_cast<unsigned char>('\'')];
+    if (r.codepage == 1250) {
+        // Original FONT.BIN maps Western bytes. Use its nearest Latin glyph for CP1250 text.
+        const auto western = f.charMap;
+        for (int c = 128; c < 256; ++c) {
+            const auto plain = lang::recode(std::string(1, static_cast<char>(c)), 1250, 1252);
+            if (!plain.empty()) f.charMap[c] = western[static_cast<unsigned char>(plain.front())];
+        }
+    }
     return f;
 }
 

@@ -1208,6 +1208,16 @@ std::string uibBytes(const std::vector<std::pair<std::string, std::string>>& ent
 void testLanguageSynthetic() {
     namespace lang = d2k::formats::lang;
     using d2k::formats::StringTable;
+    // Bundled Polish text is selectable even without language packs. Audio keeps its fallback.
+    const auto pl = lang::Id::Polish;
+    CHECK(lang::fromCode("pl") == pl && std::string(lang::campaignSuffix(pl)) == "pl");
+    const auto resolvedPl = lang::resolve({pl, pl, pl}, {});
+    CHECK(resolvedPl.sel.text == pl && resolvedPl.codepage == 1250);
+    CHECK(resolvedPl.sel.voices == lang::Id::English && resolvedPl.sel.movies == lang::Id::English);
+    const auto lowerPl = lang::toCodepage("ąćęłńóśźż", 1250);
+    CHECK(lang::toUtf8(lowerPl, 1250) == "ąćęłńóśźż");
+    CHECK(lang::toUtf8(lang::upper(lowerPl, 1250), 1250) == "ĄĆĘŁŃÓŚŹŻ");
+    CHECK(lang::toCodepage("żółć", 1252) == "z\xF3lc");
     // UTF-8 <-> code pages.
     const std::string ru = "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9";  // "Русский"
     CHECK(lang::toCodepage(ru, 1251) == "\xD0\xF3\xF1\xF1\xEA\xE8\xE9");

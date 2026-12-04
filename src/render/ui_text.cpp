@@ -116,7 +116,7 @@ constexpr Row kRows[] = {
 #include "render/ui_text_multiplayer.inc"
 };
 
-int lang = 0;  // 0 en, 1 fr, 2 de, 3 es, 4 ru
+int lang = 0;  // 0 en, 1 fr, 2 de, 3 es, 4 ru, 5 pl
 
 const std::unordered_map<std::string_view, const Row*>& table() {
     static const std::unordered_map<std::string_view, const Row*> t = [] {
@@ -130,7 +130,7 @@ const std::unordered_map<std::string_view, const Row*>& table() {
 }  // namespace
 
 void setUiLanguage(const std::string& code) {
-    lang = code == "fr" ? 1 : code == "de" ? 2 : code == "es" ? 3 : code.rfind("ru", 0) == 0 ? 4 : 0;
+    lang = code == "pl" ? 5 : code == "fr" ? 1 : code == "de" ? 2 : code == "es" ? 3 : code.rfind("ru", 0) == 0 ? 4 : 0;
 }
 
 int uiLanguage() { return lang; }
@@ -147,6 +147,13 @@ std::string trf(const char* englishFormat, ...) {
 
 const char* tr(const char* english) {
     if (lang == 0 || !english) return english;
+    if (lang == 5) {
+        static const std::unordered_map<std::string_view, const char*> polish = {
+#include "render/ui_text_pl.inc"
+        };
+        const auto it = polish.find(english);
+        return it == polish.end() ? english : it->second;
+    }
     const auto& t = table();
     const auto it = t.find(english);
     if (it == t.end()) return english;

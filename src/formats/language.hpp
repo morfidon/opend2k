@@ -39,9 +39,9 @@
 
 namespace d2k::formats::lang {
 
-enum class Id { English, French, German, Spanish, RussianPs1, RussianPc, RussianAi };
-constexpr int kCount = 7;
-constexpr std::array<Id, kCount> kAll = {Id::English, Id::French, Id::German, Id::Spanish, Id::RussianPs1, Id::RussianPc, Id::RussianAi};
+enum class Id { English, French, German, Spanish, RussianPs1, RussianPc, RussianAi, Polish };
+constexpr int kCount = 8;
+constexpr std::array<Id, kCount> kAll = {Id::English, Id::French, Id::German, Id::Spanish, Id::RussianPs1, Id::RussianPc, Id::RussianAi, Id::Polish};
 
 const char* code(Id id);                       // settings value: "en", "fr", "de", "es", "ru-ps1", "ru-pc", "ru-ai"
 std::optional<Id> fromCode(const std::string& code);

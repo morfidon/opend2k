@@ -917,7 +917,7 @@ int languageOptionRows(Ui& ui, Settings& s, const std::function<SDL_FRect(int)>&
         s.languageText = s.languageVoices = s.languageMovies = "";  // one pick switches everything
     }
     // Advanced: each part from any language ("Same" = the language above).
-    static const char* const kShort[lang::kCount] = {"EN", "FR", "DE", "ES", "RU PS1", "RU PC", "RU AI"};
+    static const char* const kShort[lang::kCount] = {"EN", "FR", "DE", "ES", "RU PS1", "RU PC", "RU AI", "PL"};
     auto part = [&](const SDL_FRect& r, const char* label, std::string& value, bool lang::Availability::*has) {
         std::vector<std::string> opts = {tr("Same")};
         std::vector<std::string> codes = {""};
