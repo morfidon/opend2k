@@ -214,7 +214,9 @@ void World::updateAttackMoves() {
                                           : std::find_if(patrols_.begin(), patrols_.end(), [&](const PatrolRoute& q) {
                                                 return q.side == r.side && q.unit == r.unit && q.type == r.type;
                                             });
-                if (p != patrols_.end()) {
+                if (p != patrols_.end() && (u->blockToX != p->lastTurnX || u->blockToY != p->lastTurnY)) {
+                    p->lastTurnX = u->blockToX;
+                    p->lastTurnY = u->blockToY;
                     const bool toA = r.destX == p->bx && r.destY == p->by;
                     r.destX = toA ? p->ax : p->bx;
                     r.destY = toA ? p->ay : p->by;

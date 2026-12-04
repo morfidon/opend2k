@@ -854,6 +854,7 @@ struct BuildPlan {
 struct PatrolRoute {
     int side = 0, unit = kNoIndex, type = 0;
     int ax = 0, ay = 0, bx = 0, by = 0;  // the two ends (a = where the order found the unit)
+    int lastTurnX = -1, lastTurnY = -1;  // runtime stuck-turn guard (not serialized)
 };
 
 // What a smart order (World::smartOrder) did.
