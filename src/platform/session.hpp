@@ -344,6 +344,7 @@ private:
     void unitIconClick(int type, bool cancel);
     void classicMapClick(float mx, float my);  // repair / sell / weapon-target cursor modes
     void drawWeaponRanges(const game::World& world, const render::Camera& cam);
+    void drawSuperweaponReticle(const render::Camera& cam);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)

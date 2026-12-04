@@ -4250,6 +4250,73 @@ void Session::drawWeaponRanges(const game::World& world, const render::Camera& c
     }
 }
 
+void Session::drawSuperweaponReticle(const render::Camera& cam) {
+    if (classicUi() || (cursorMode_ != 4 && cursorMode_ != 5)) return;
+    if (mouseX_ < 0 || mouseX_ >= viewW_ || mouseY_ < 0 || mouseY_ >= viewH_ || overUi(mouseX_, mouseY_)) return;
+    if (beyondMap(mouseX_, mouseY_)) return;
+    float wx = 0, wy = 0;
+    screenToWorld(mouseX_, mouseY_, wx, wy, false);
+    const Uint64 nowMs = SDL_GetTicks();
+    const float t = float(nowMs) * 0.001f;
+    const float pulse = 0.5f + 0.5f * std::sin(t * 7.5f);
+    const bool deathHand = (cursorMode_ == 5);
+    const auto project = [&](float x, float y, SDL_FPoint& out) {
+        if (view3d()) return view3d()->worldToScreen(x, y, 1.5f, out.x, out.y);
+        out = {(x - cam.x) * cam.zoom, (y - cam.y) * cam.zoom};
+        return true;
+    };
+    auto drawCircle = [&](float rad, render::Colour col, bool dashed, float phaseRad) {
+        constexpr int kSeg = 64;
+        std::array<SDL_FPoint, kSeg + 1> pts{};
+        int count = 0;
+        auto flush = [&] {
+            if (count > 1) {
+                SDL_SetRenderDrawColor(r_, col.r, col.g, col.b, col.a);
+                SDL_RenderLines(r_, pts.data(), count);
+            }
+            count = 0;
+        };
+        for (int i = 0; i <= kSeg; ++i) {
+            if (dashed && i && (i % 4 == 0)) flush();
+            const float a = phaseRad + 6.2831853f * float(i) / float(kSeg);
+            SDL_FPoint p{};
+            if (!project(wx + rad * std::cos(a), wy + rad * std::sin(a), p)) { flush(); continue; }
+            pts[count++] = p;
+        }
+        flush();
+    };
+
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    if (deathHand) {
+        // Outer scatter/blast zone (~4 tiles) + inner impact bullseye + rotating crosshair ticks.
+        drawCircle(128.0f, render::Colour{255, 86, 52, Uint8(145 + 75 * pulse)}, true, t * 0.65f);
+        drawCircle(48.0f, render::Colour{255, 165, 90, Uint8(170 + 70 * pulse)}, false, 0.0f);
+        for (int k = 0; k < 4; ++k) {
+            const float a = t * 0.9f + float(k) * 1.5707963f;
+            SDL_FPoint p0{}, p1{};
+            if (project(wx + 54.0f * std::cos(a), wy + 54.0f * std::sin(a), p0) &&
+                project(wx + 136.0f * std::cos(a), wy + 136.0f * std::sin(a), p1)) {
+                SDL_SetRenderDrawColor(r_, 255, 110, 72, Uint8(165 + 70 * pulse));
+                SDL_RenderLine(r_, p0.x, p0.y, p1.x, p1.y);
+            }
+        }
+    } else {
+        // Ornithopter airstrike zone (~2.5 tiles) + sweeping directional flight chevrons.
+        drawCircle(80.0f, render::Colour{255, 196, 76, Uint8(150 + 80 * pulse)}, true, -t * 0.7f);
+        drawCircle(24.0f, render::Colour{255, 232, 140, Uint8(180 + 60 * pulse)}, false, 0.0f);
+        const float sweep = std::fmod(t * 96.0f, 128.0f) - 64.0f;
+        for (float off : {-26.0f, 0.0f, 26.0f}) {
+            const float cx = wx + sweep + off;
+            SDL_FPoint tip{}, l{}, ri{};
+            if (project(cx + 12.0f, wy, tip) && project(cx - 6.0f, wy - 10.0f, l) && project(cx - 6.0f, wy + 10.0f, ri)) {
+                SDL_SetRenderDrawColor(r_, 255, 215, 110, Uint8(140 + 80 * pulse));
+                SDL_RenderLine(r_, l.x, l.y, tip.x, tip.y);
+                SDL_RenderLine(r_, ri.x, ri.y, tip.x, tip.y);
+            }
+        }
+    }
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -4922,6 +4989,7 @@ void Session::renderFrame(Ui& ui) {
     }
     if (!paused_) orderFeedback_.update(frameDt);
     drawWeaponRanges(world, cam);
+    drawSuperweaponReticle(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain
         drawRallyPoint(
