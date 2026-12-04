@@ -538,6 +538,24 @@ bool Ui::button(const SDL_FRect& r, const std::string& label, ButtonStyle style,
     gradient(r, top, bottom);
     outline(r, Colour{0, 0, 0, 180});
     fill({r.x + 1, r.y + 1, r.w - 2, 1}, Colour{255, 230, 180, static_cast<unsigned char>(enabled ? 50 : 15)});
+    if (enabled && (hover || focused)) {
+        const Uint64 nowMs = SDL_GetTicks();
+        if (hoverAnimId_ != id) {
+            hoverAnimId_ = id;
+            hoverAnimMs_ = nowMs;
+        }
+        const float u = std::clamp(float(nowMs >= hoverAnimMs_ ? nowMs - hoverAnimMs_ : 0) / 140.0f, 0.0f, 1.0f);
+        const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+        const float glintW = std::round((r.w - 4.0f) * (0.2f + 0.8f * ease));
+        if (glintW > 2.0f) {
+            fill({std::round(r.x + (r.w - glintW) * 0.5f), r.y + 1.0f, glintW, 2.0f},
+                 Colour{255, 224, 140, static_cast<unsigned char>(down ? 95 : 195)});
+        }
+        if (down) {
+            fill({r.x + 1.0f, r.y + 1.0f, r.w - 2.0f, 2.0f}, Colour{0, 0, 0, 95});
+            fill({r.x + 2.0f, r.y + r.h - 2.0f, r.w - 4.0f, 1.0f}, Colour{255, 210, 130, 110});
+        }
+    }
     if (focused && enabled) focusRing(r);
     const float scale = textScale * ts;
     const Colour tc = !enabled ? theme::kDisabled : (focused || hover) ? Colour{255, 240, 210, 255} : theme::kText;

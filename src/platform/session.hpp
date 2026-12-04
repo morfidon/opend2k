@@ -804,6 +804,7 @@ private:
         Uint64 flashMs = 0;
     };
     std::vector<FactoryProg> factoryProgs_;
+    Uint64 pauseOpenMs_ = 0;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};

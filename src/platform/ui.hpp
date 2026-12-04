@@ -244,6 +244,8 @@ private:
     std::vector<TouchRipple> touchRipples_;
     float overscrollTop_ = 0.0f;
     float overscrollBot_ = 0.0f;
+    int hoverAnimId_ = -1;
+    Uint64 hoverAnimMs_ = 0;
 };
 
 }  // namespace d2k::platform

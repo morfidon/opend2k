@@ -7369,9 +7369,16 @@ void Session::drawPauseMenu(Ui& ui) {
     if (pauseOpened_) {
         ui.resetFocus(0);
         pauseOpened_ = false;
+        pauseOpenMs_ = SDL_GetTicks();
     }
     if (pauseOptions_ && liveAdjust_) { drawLiveAdjust(ui); return; }  // undimmed: the picture is what it adjusts
-    ui.fill(SDL_FRect{0, 0, float(outW_), float(outH_)}, Colour{0, 0, 0, 150});
+    const Uint64 pNow = SDL_GetTicks();
+    const float pIn = (pauseOpenMs_ > 0 && pNow >= pauseOpenMs_)
+                          ? std::clamp(float(pNow - pauseOpenMs_) / 150.0f, 0.0f, 1.0f)
+                          : 1.0f;
+    const float pEase = 1.0f - (1.0f - pIn) * (1.0f - pIn);
+    ui.fill(SDL_FRect{0, 0, float(outW_), float(outH_)},
+            Colour{0, 0, 0, static_cast<unsigned char>(std::clamp(int(150.0f * pEase), 0, 150))});
     if (pauseOptions_) { drawPauseOptions(ui); return; }
     if (pauseSlots_) { drawPauseSlots(ui); return; }
     if (pauseBriefing_) { drawPauseBriefing(ui); return; }
@@ -7390,8 +7397,13 @@ void Session::drawPauseMenu(Ui& ui) {
     const float bh = std::min(44 * s, (outH_ - top - 40 * s - (lines - 1) * gap) / lines);
     const std::string title = data_->start.title.empty() ? data_->start.map : data_->start.title;
     const float h = top + lines * bh + (lines - 1) * gap + 24 * s;
-    const SDL_FRect box{std::round(outW_ / 2.0f - w / 2), std::round(outH_ / 2.0f - h / 2), w, h};
+    const float slideY = (1.0f - pEase) * 8.0f * s;
+    const SDL_FRect box{std::round(outW_ / 2.0f - w / 2), std::round(outH_ / 2.0f - h / 2 + slideY), w, h};
     ui.panel(box);
+    const Colour ac = skin_ ? skin_->accent() : Colour{230, 180, 90, 255};
+    const float accentW = std::round(box.w * (0.3f + 0.7f * pEase));
+    ui.fill({std::round(box.x + (box.w - accentW) * 0.5f), box.y, accentW, std::max(2.0f, 2.0f * s)},
+            Colour{ac.r, ac.g, ac.b, static_cast<unsigned char>(std::clamp(int(230.0f * pEase), 0, 230))});
     const float ts = ui.textScale + 1;
     ui.text(render::tr("PAUSED"), box.x + w / 2, box.y + 18 * s, theme::kTitle, ts, Align::Centre);
     ui.text(ui.ellipsize(title, w - 30 * s, s), box.x + w / 2, box.y + 22 * s + ui.textHeight(ts) + 6 * s, theme::kDim, s,
