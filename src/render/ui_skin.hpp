@@ -156,6 +156,7 @@ private:
     Uint64 tipStartMs_ = 0;
     Uint64 tipLastCallMs_ = 0;
     float tipShownX_ = -1.0f, tipShownY_ = -1.0f;
+    float tipShownW_ = -1.0f, tipShownH_ = -1.0f;
     bool tipGliding_ = false;
 };
 

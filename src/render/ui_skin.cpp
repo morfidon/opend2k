@@ -861,6 +861,8 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
         if (coldOpen) {
             tipShownX_ = -1.0f;
             tipShownY_ = -1.0f;
+            tipShownW_ = -1.0f;
+            tipShownH_ = -1.0f;
         }
     }
     tipLastCallMs_ = nowMs;
@@ -874,9 +876,13 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
     const float iconH = std::max(lh, std::min(px(21), (maxY - 2 * pad - 4) / float(lines.size())));
     const float iconW = iconH * 60 / 47;
     float w = 0, h = 2 * pad - px(2);
+    bool hasBad = false, hasWarn = false;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         w = std::max(w, textW(lines[i].text, 0, i == 0) + (lines[i].icon ? iconW + pad : 0) + lines[i].icons.size() * (iconW + pad));
         h += (lines[i].icon || !lines[i].icons.empty()) ? iconH : lh;
+        const Colour& lc = lines[i].colour;
+        if (lc.r == kBad.r && lc.g == kBad.g && lc.b == kBad.b) hasBad = true;
+        else if (lc.r == kWarn.r && lc.g == kWarn.g && lc.b == kWarn.b) hasWarn = true;
     }
     w += 2 * pad;
     // Left of the mouse (the panels are at the right / bottom), slightly below it; on screen.
@@ -884,28 +890,50 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
     float targetY = mouseY + px(12);
     if (targetY + h > maxY - 2) targetY = mouseY - h - px(6);
     targetY = std::clamp(targetY + slideY, 2.0f, std::max(2.0f, maxY - h - 2.0f));
-    if (tipShownX_ < 0.0f || dt <= 0.0f) {
+    if (tipShownX_ < 0.0f || tipShownW_ < 0.0f || dt <= 0.0f) {
         tipShownX_ = targetX;
         tipShownY_ = targetY;
+        tipShownW_ = w;
+        tipShownH_ = h;
     } else {
         const float blend = 1.0f - std::exp(-dt / 0.032f);
         tipShownX_ += (targetX - tipShownX_) * blend;
         tipShownY_ += (targetY - tipShownY_) * blend;
+        tipShownW_ += (w - tipShownW_) * blend;
+        tipShownH_ += (h - tipShownH_) * blend;
         if (std::abs(targetX - tipShownX_) < 0.5f) tipShownX_ = targetX;
         if (std::abs(targetY - tipShownY_) < 0.5f) tipShownY_ = targetY;
+        if (std::abs(w - tipShownW_) < 0.5f) tipShownW_ = w;
+        if (std::abs(h - tipShownH_) < 0.5f) tipShownH_ = h;
     }
-    const float x = std::clamp(tipShownX_, 2.0f, std::max(2.0f, maxX - w - 2.0f));
-    const float y = std::clamp(tipShownY_, 2.0f, std::max(2.0f, maxY - h - 2.0f));
-    const SDL_FRect box{std::round(x), std::round(y), std::round(w), std::round(h)};
+    const float drawW = std::min(tipShownW_, std::max(4.0f, maxX - 4.0f));
+    const float drawH = std::min(tipShownH_, std::max(4.0f, maxY - 4.0f));
+    const float x = std::clamp(tipShownX_, 2.0f, std::max(2.0f, maxX - drawW - 2.0f));
+    const float y = std::clamp(tipShownY_, 2.0f, std::max(2.0f, maxY - drawH - 2.0f));
+    const SDL_FRect box{std::round(x), std::round(y), std::round(drawW), std::round(drawH)};
     fill({box.x + px(1), box.y + px(2), box.w, box.h}, Colour{0, 0, 0, 120});  // drop shadow
     fill(box, Colour{30, 20, 13, 242});
     const float one = std::max(1.0f, std::round(k_ * 0.6f));
     outline(box, Colour{232, 168, 80, 200}, one);
-    // House-accent top highlight bar sweeping outward from center on open/switch.
+    // Contextual top highlight bar (house accent, or pulsing amber/red on warnings/errors).
     const float barW = std::round((box.w - 2 * one) * (0.25f + 0.75f * eased));
     const float barH = std::max(one, std::round(px(1.5f)));
-    fill({std::round(box.x + (box.w - barW) * 0.5f), box.y + one, barW, barH},
-         Colour{accent_.r, accent_.g, accent_.b, Uint8(std::clamp(int(175.0f + 70.0f * (1.0f - eased)), 0, 245))});
+    const float warnPulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.01f);
+    const Colour barCol = hasBad
+        ? Colour{255, 84, 62, Uint8(std::clamp(int(180.0f + 70.0f * warnPulse), 0, 250))}
+        : hasWarn
+            ? Colour{255, 205, 76, Uint8(std::clamp(int(175.0f + 70.0f * warnPulse), 0, 245))}
+            : Colour{accent_.r, accent_.g, accent_.b, Uint8(std::clamp(int(175.0f + 70.0f * (1.0f - eased)), 0, 245))};
+    fill({std::round(box.x + (box.w - barW) * 0.5f), box.y + one, barW, barH}, barCol);
+    // Clip interior contents while box smoothly morphs size.
+    SDL_Rect prevClip{};
+    const bool hadClip = SDL_RenderClipEnabled(r_);
+    if (hadClip) SDL_GetRenderClipRect(r_, &prevClip);
+    const SDL_Rect boxClip{int(box.x + one), int(box.y + one),
+                           std::max(0, int(box.w - 2 * one)), std::max(0, int(box.h - 2 * one))};
+    SDL_Rect clipped = boxClip;
+    if (hadClip) SDL_GetRectIntersection(&prevClip, &boxClip, &clipped);
+    SDL_SetRenderClipRect(r_, &clipped);
     float ty = box.y + pad;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         float tx = box.x + pad;
@@ -918,12 +946,16 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
         if (!lines[i].icons.empty()) {
             if (!lines[i].text.empty()) tx += textW(lines[i].text) + pad;
             for (const Sprite* icon : lines[i].icons) {
-                sprite(icon, {tx, ty, iconW, iconH - 1});
+                const SDL_FRect ir{std::round(tx), std::round(ty), std::round(iconW), std::round(iconH - 1)};
+                fill({ir.x - one, ir.y - one, ir.w + 2 * one, ir.h + 2 * one}, Colour{12, 8, 5, 220});
+                sprite(icon, ir);
+                outline(ir, Colour{236, 186, 94, 210}, one);
                 tx += iconW + pad;
             }
         }
         ty += rowH;
     }
+    SDL_SetRenderClipRect(r_, hadClip ? &prevClip : nullptr);
     alpha_ = prevAlpha;
 }
 
