@@ -555,6 +555,12 @@ private:
     bool patrolArmed_ = false;  // with attackMoveArmed_: the armed click is a patrol (W), not an attack-move
     bool patrolPending() const { return attackMoveArmed_ && patrolArmed_; }
     bool planPlacing_ = false;  // with placingType_: the click plans the building in production (build plans)
+    // Wall lines (build plans): a ready wall's placement click starts a drag; the release lays the line.
+    bool wallDrag_ = false;
+    int wallDragX_ = 0, wallDragY_ = 0;
+    bool wallLineAllowed() const;
+    std::vector<std::pair<int, int>> wallLine(int x1, int y1) const;  // from the drag start, straight
+    void finishWallLine(int x1, int y1);
     bool attackMoveHeld() const;
     bool attackMoveActive() const;
     bool attackMoveClick(float wx, float wy);

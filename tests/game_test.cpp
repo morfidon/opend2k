@@ -1736,6 +1736,21 @@ void testBuildPlans() {
         w->tick();
         CHECK(w->buildPlans().empty() && !w->buildingQueue(0).active);
     }
+    {  // a line growing away from the base (wall drag): a segment too far at first waits for its neighbour
+        auto w = base();
+        CHECK(!w->canPlaceBuilding(0, kWind, 10, 5) && w->canPlaceBuilding(0, kWind, 8, 5));
+        CHECK(w->orderBuildPlan(0, kWind, 10, 5, true, true));  // listed first, placeable only later
+        CHECK(w->orderBuildPlan(0, kWind, 8, 5, true, true));
+        int sd = 0, bi = 0;
+        int firstAt = -1, secondAt = -1;
+        for (int k = 0; k < 900 && secondAt < 0; ++k) {
+            w->tick();
+            if (firstAt < 0 && w->buildingAt(8, 5, sd, bi)) firstAt = k;
+            if (secondAt < 0 && w->buildingAt(10, 5, sd, bi)) secondAt = k;
+        }
+        std::printf("build plans: outward line, near segment at tick %d, far one at %d%s", firstAt, secondAt, "\n");
+        CHECK(firstAt > 0 && secondAt > firstAt && w->buildPlans().empty());
+    }
     // A save round trip in the middle of a line.
     auto orders = [](World& w, std::uint32_t step) {
         if (step == 2) {

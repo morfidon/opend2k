@@ -768,6 +768,46 @@ void Session::buildingIconClick(int type) {
     world.orderBuildBuilding(playerSide_, type);
 }
 
+// Wall lines (not original; game/build_plans.cpp): with build plans on, a ready wall can be dragged.
+bool Session::wallLineAllowed() const {
+    return placingType_ >= 0 && !planPlacing_ && ruleBuildPlans() && !classicUi() &&
+           data_->templates.bin.buildings[placingType_].specialBehavior == game::building_behaviour::kWall;
+}
+
+// The cells from the drag start to (x1, y1): a straight row or column along the longer side, 32 at most.
+std::vector<std::pair<int, int>> Session::wallLine(int x1, int y1) const {
+    std::vector<std::pair<int, int>> v;
+    const int dx = x1 - wallDragX_, dy = y1 - wallDragY_;
+    const bool across = std::abs(dx) >= std::abs(dy);
+    const int n = std::min(31, across ? std::abs(dx) : std::abs(dy));
+    const int sx = across ? (dx > 0 ? 1 : -1) : 0, sy = across ? 0 : (dy > 0 ? 1 : -1);
+    for (int i = 0; i <= n; ++i) v.push_back({wallDragX_ + sx * i, wallDragY_ + sy * i});
+    return v;
+}
+
+// The release: the ready wall goes on the first cell it can (the original rule), every other cell of
+// the line becomes a repeat plan the yard builds next, one after another.
+void Session::finishWallLine(int x1, int y1) {
+    wallDrag_ = false;
+    if (placingType_ < 0) return;
+    game::World& world = *world_;
+    const int side = playerSide_, type = placingType_;
+    const auto line = wallLine(x1, y1);
+    int placed = -1;
+    for (int i = 0; i < int(line.size()) && placed < 0; ++i)
+        if (world.canPlaceBuilding(side, type, line[std::size_t(i)].first, line[std::size_t(i)].second) &&
+            world.orderPlaceBuilding(side, type, line[std::size_t(i)].first, line[std::size_t(i)].second))
+            placed = i;
+    if (placed < 0) {
+        mentatSpeech("CANTBUILD", true);
+        return;
+    }
+    for (int i = 0; i < int(line.size()); ++i)
+        if (i != placed) world.orderBuildPlan(side, type, line[std::size_t(i)].first, line[std::size_t(i)].second, true, true);
+    placementFlash_ = {line[std::size_t(placed)].first, std::max(1, line[std::size_t(placed)].second), 1u, SDL_GetTicks()};
+    placingType_ = -1;
+}
+
 bool Session::rulePatrol() const {
     return ruleAttackMove() && (!mpGame() || (world_->mpRules() & game::mp_rules::kPatrol) != 0);
 }
@@ -3216,7 +3256,11 @@ void Session::handleEvent(const SDL_Event& ev) {
             } else if (e.button.button == SDL_BUTTON_LEFT) {
                 const auto [px, py] = placementTile(e.button.x, e.button.y);
                 std::array<bool, 16> ok{};
-                if (planPlacing_) {  // build plans (not original): where the building in production will go
+                if (wallLineAllowed()) {  // wall lines (not original): the release lays it (finishWallLine)
+                    wallDrag_ = true;
+                    wallDragX_ = px;
+                    wallDragY_ = py;
+                } else if (planPlacing_) {  // build plans (not original): where the building in production will go
                     const game::QueueState q = world.buildingQueue(side);
                     if (q.active && q.type == placingType_ && world.canPlaceBuilding(side, placingType_, px, py, &ok) &&
                         world.orderBuildPlan(side, placingType_, px, py, false, false)) {
@@ -3238,6 +3282,7 @@ void Session::handleEvent(const SDL_Event& ev) {
                     mentatSpeech("CANTBUILD", true);  // 0x4433a0 placement mode
             } else if (e.button.button == SDL_BUTTON_RIGHT) {
                 placingType_ = -1;
+                wallDrag_ = false;
             }
             break;
         }
@@ -3266,6 +3311,11 @@ void Session::handleEvent(const SDL_Event& ev) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (e.button.button == SDL_BUTTON_MIDDLE) middleDrag_ = false;
+        if (e.button.button == SDL_BUTTON_LEFT && wallDrag_) {  // wall lines (not original)
+            const auto [px, py] = placementTile(e.button.x, e.button.y);
+            finishWallLine(px, py);
+            break;
+        }
         if (!classicUi()) {
             command_->mouseUp();
             sidebar_->mouseUp();
@@ -5387,9 +5437,42 @@ void Session::drawPlacement(const game::World& world) {
             placementFlash_.mask = 0;
         }
     }
+    if (placingType_ < 0) wallDrag_ = false;
     if (placingType_ < 0 || mouseX_ >= viewW_ || mouseY_ < 0) return;
     const GameData& g = *data_;
     const auto [px, py] = placementTile(mouseX_, mouseY_);
+    if (wallDrag_) {  // wall lines (not original): the first cell that fits now green, the rest planned (blue)
+        const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.008f);
+        bool first = true;
+        int n = 0;
+        for (const auto& [cx, cy] : wallLine(px, py)) {
+            const bool now = first && world.canPlaceBuilding(playerSide_, placingType_, cx, cy);
+            if (now) first = false;
+            ++n;
+            const float tx = cx * 32.0f, ty = std::max(1, cy) * 32.0f;
+            if (view3d()) {
+                view3d()->fillGroundRect(tx, ty, tx + 32, ty + 32,
+                                         now ? SDL_FColor{0.24f, 0.86f, 0.35f, 0.3f + 0.14f * pulse} : SDL_FColor{0.35f, 0.7f, 1.0f, 0.22f + 0.1f * pulse},
+                                         SDL_FColor{1, 1, 1, 0.4f + 0.2f * pulse});
+                continue;
+            }
+            const SDL_FRect rc{std::round((tx - camX) * cam_.zoom), std::round((ty - camY) * cam_.zoom), 32 * cam_.zoom, 32 * cam_.zoom};
+            if (now) SDL_SetRenderDrawColor(r_, 60, 220, 90, Uint8(80 + 36 * pulse));
+            else SDL_SetRenderDrawColor(r_, 90, 170, 255, Uint8(60 + 30 * pulse));
+            SDL_RenderFillRect(r_, &rc);
+            SDL_SetRenderDrawColor(r_, 255, 255, 255, Uint8(110 + 60 * pulse));
+            SDL_RenderRect(r_, &rc);
+        }
+        if (skin_ && n > 1) {
+            const std::string tag = render::trf("Wall line: %d segments", n);
+            const float pad = skin_->px(3), w = skin_->textW(tag) + 2 * pad, h = skin_->lineH() + 2 * pad;
+            const float x = std::clamp(mouseX_ + skin_->px(14), 0.f, std::max(0.f, float(viewW_) - w));
+            const float y = std::clamp(mouseY_ + skin_->px(14), 0.f, std::max(0.f, float(viewH_) - h));
+            skin_->fill({x, y, w, h}, render::Colour{14, 26, 44, 225});
+            skin_->label(tag, x + pad, y + pad, render::Colour{200, 230, 255, 255});
+        }
+        return;
+    }
     std::array<bool, 16> ok{};
     const bool valid = world.canPlaceBuilding(playerSide_, placingType_, px, py, &ok);
     // Concrete slabs lay their tilesOccupiedSolid cells (2x2 / 3x3); the generic

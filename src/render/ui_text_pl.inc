@@ -61,6 +61,7 @@
 {"Veterancy", "Weterani"},
 {"Build plans", "Plany budowy"},
 {"Plan: placed when ready", "Plan: stanie po ukończeniu"},
+{"Wall line: %d segments", "Linia murów: %d segmentów"},
 {"Mark where a building in production goes, and drag walls into lines the yard builds one by one.", "Zaznacz, gdzie stanie budowany budynek, i przeciągaj mury w linie budowane po kolei."},
 {"Veteran", "Weteran"},
 {"Hardened", "Zaprawiony"},
