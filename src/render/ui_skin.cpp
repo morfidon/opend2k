@@ -855,8 +855,8 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
     const float iconW = iconH * 60 / 47;
     float w = 0, h = 2 * pad - px(2);
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        w = std::max(w, textW(lines[i].text, 0, i == 0) + (lines[i].icon ? iconW + pad : 0));
-        h += lines[i].icon ? iconH : lh;
+        w = std::max(w, textW(lines[i].text, 0, i == 0) + (lines[i].icon ? iconW + pad : 0) + lines[i].icons.size() * (iconW + pad));
+        h += (lines[i].icon || !lines[i].icons.empty()) ? iconH : lh;
     }
     w += 2 * pad;
     // Left of the mouse (the panels are at the right / bottom), slightly below it; on screen.
@@ -877,8 +877,15 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
             sprite(lines[i].icon, {tx, ty, iconW, iconH - 1});
             tx += iconW + pad;
         }
-        const float rowH = lines[i].icon ? iconH : lh;
+        const float rowH = (lines[i].icon || !lines[i].icons.empty()) ? iconH : lh;
         label(lines[i].text, tx, ty + (rowH - lh) / 2, lines[i].colour, 0, i == 0);
+        if (!lines[i].icons.empty()) {
+            if (!lines[i].text.empty()) tx += textW(lines[i].text) + pad;
+            for (const Sprite* icon : lines[i].icons) {
+                sprite(icon, {tx, ty, iconW, iconH - 1});
+                tx += iconW + pad;
+            }
+        }
         ty += rowH;
     }
 }

@@ -116,7 +116,7 @@ public:
     // The minimap screen while the radar is off: scanlines and a house-colour caption.
     void radarOff(const SDL_FRect& r, float fade, const std::string& caption);
     // Tooltip box (title line first) left of / below the mouse, kept inside (0,0,maxX,maxY).
-    struct TipLine { std::string text; Colour colour; const Sprite* icon = nullptr; };
+    struct TipLine { std::string text; Colour colour; const Sprite* icon = nullptr; std::vector<const Sprite*> icons{}; };
     void tooltip(const std::vector<TipLine>& lines, float mouseX, float mouseY, float maxX, float maxY);
 
     static constexpr Colour kGold{240, 190, 100, 255};

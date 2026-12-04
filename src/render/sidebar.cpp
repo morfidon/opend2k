@@ -706,16 +706,25 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 }
             }
             appendBuildingStats(lines, w, it.type);
-            showUnlocks(w.buildingUnlocks(side, it.type));
-            bool listedFactory = false;
+            const auto unlocks = w.buildingUnlocks(side, it.type);
+            showUnlocks(unlocks);
+            UiSkin::TipLine production{tr("Produces"), hint};
             const auto& owner = w.sides()[side];
             for (int t : owner.unitIcons) {
                 const auto& unit = templates.bin.units[t];
                 if (unit.prereq1BuildingGroup != building.buildingGroup || !(unit.prereq1OwnerHouse & building.ownerHouse)) continue;
-                if (!listedFactory) lines.push_back({tr("Produces"), good});
-                listedFactory = true;
-                lines.push_back({unitName(w, t), good, sprites_.get(templates.firstUnitIconFrame + t, owner.house)});
+                if (std::find(unlocks.units.begin(), unlocks.units.end(), t) != unlocks.units.end()) continue;
+                if (const Sprite* icon = sprites_.get(templates.firstUnitIconFrame + t, owner.house)) {
+                    if (production.icons.size() == 5) {
+                        lines.push_back(std::move(production));
+                        production = {"", hint};
+                    }
+                    production.icons.push_back(icon);
+                } else {
+                    lines.push_back({std::string(tr("Produces")) + "  " + unitName(w, t), hint});
+                }
             }
+            if (!production.icons.empty()) lines.push_back(std::move(production));
             if (q.active && q.type == it.type) {
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});
                 else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), hint});
