@@ -1960,6 +1960,40 @@ void Session::selectNextUnit() {
     centreOnSelection();
 }
 
+// B / Shift+B (not original): cycle through the side's production buildings (construction yard, the
+// factories of any unit the side could ever build there, starport) in object-list order, starting
+// after the selected one, select it and glide the camera to it. Selection is per viewer, no order.
+void Session::selectNextFactory(int dir) {
+    auto& me = world_->sides()[playerSide_];
+    const auto& T = data_->templates.bin;
+    auto factory = [&](const game::Building& b) {
+        if (!b.alive || b.type < 0 || b.state == 17) return false;  // (17: being sold / gone)
+        const auto& bt = T.buildings[b.type];
+        if (bt.specialBehavior == game::building_behaviour::kConstructionYard ||
+            bt.specialBehavior == game::building_behaviour::kStarport)
+            return true;
+        for (int t = 0; t < int(T.unitCount); ++t) {
+            const auto& ut = T.units[t];
+            if (ut.prereq1BuildingGroup == int(bt.buildingGroup) && (ut.prereq1OwnerHouse & bt.ownerHouse)) return true;
+        }
+        return false;
+    };
+    std::vector<int> list;
+    for (int i = me.firstBuilding; i != -1; i = me.nextObject(i))
+        if (factory(me.buildings[std::size_t(i)])) list.push_back(i);
+    if (list.empty()) return;
+    int cur = -1;  // the selected factory's place in the list
+    for (int k = 0; k < int(list.size()) && cur < 0; ++k)
+        if (me.buildings[std::size_t(list[std::size_t(k)])].selected) cur = k;
+    const int n = int(list.size());
+    const int next = cur < 0 ? (dir > 0 ? 0 : n - 1) : ((cur + (dir > 0 ? 1 : -1)) % n + n) % n;
+    deselectAll();
+    auto& b = me.buildings[std::size_t(list[std::size_t(next)])];
+    b.selected = true;
+    const auto& bt = T.buildings[b.type];
+    glideViewOn(b.tileX * 32.0f + bt.artWidth / 2.0f, b.tileY * 32.0f + bt.artHeight / 2.0f);
+}
+
 // One hotkey action (the table: keybindings.cpp). The same effects as the command buttons / clicks, no speech beyond
 // what 0x445e90 plays (guard / retreat).
 bool Session::doHotkey(KeyAction a) {
@@ -2040,6 +2074,10 @@ bool Session::doHotkey(KeyAction a) {
     case KeyAction::CentreBase: centreOnBase(); return true;
     case KeyAction::NextUnit:
         if (!ended) selectNextUnit();
+        return true;
+    case KeyAction::NextFactory:
+    case KeyAction::PrevFactory:
+        if (!ended) selectNextFactory(a == KeyAction::NextFactory ? 1 : -1);
         return true;
     case KeyAction::SelectAllOnScreen:  // SelectAllUnitsInArea over the visible map
         if (!ended && originalBoxSelect(0, 0, viewW_, viewH_, false)) unitResponse(false);

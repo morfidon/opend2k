@@ -23,6 +23,8 @@ constexpr KeyBinding kBindings[] = {
     {A::LastAlarm, SDL_SCANCODE_J, false, S::Both, V::Any, false, "Centre on last radar alarm"},
     {A::CentreBase, SDL_SCANCODE_H, false, S::Both, V::Any, true, "Centre on the base"},
     {A::NextUnit, SDL_SCANCODE_N, false, S::Both, V::Any, true, "Select the next unit"},
+    {A::NextFactory, SDL_SCANCODE_B, false, S::Both, V::Any, false, "Select the next factory"},
+    {A::PrevFactory, SDL_SCANCODE_B, true, S::Both, V::Any, false, "Select the previous factory"},
     {A::SelectAllOnScreen, SDL_SCANCODE_E, false, S::Original, V::Any, true, "Select all units on screen"},
     {A::SelectAllOnScreen, SDL_SCANCODE_E, false, S::Modern, V::Only2D, true, "Select all units on screen"},
     {A::CentreSelection, SDL_SCANCODE_HOME, false, S::Original, V::Any, true, "Centre on the selection"},

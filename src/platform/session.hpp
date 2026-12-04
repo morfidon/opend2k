@@ -375,6 +375,7 @@ private:
     void centreOnSelection();  // Home: the selected units (else buildings), CenterViewportOnSelectedUnits 0x4a5c00
     void centreOnBase();       // H: the primary construction yard, CSide_46CF10_HKEY_BattleFieldPos 0x46cf10
     void selectNextUnit();     // N: SelectNextUnit 0x4a5de0, then centre on it
+    void selectNextFactory(int dir);  // B / Shift+B (not original): the next / previous production building
 
     std::pair<int, int> placementTile(float sx, float sy) const;
     bool centreFromMinimap(float sx, float sy);

@@ -704,6 +704,7 @@ Original controls: a right click on the battlefield deselects. With **Drag keeps
 | P | in-game menu | no | **Modern controls** only (Esc always) |
 | H | centre on the base (primary construction yard; with no building the MCV, which is selected) | yes | |
 | N | select the next unit (wraps) and centre on it | yes | |
+| B / Shift+B | select the next / previous production building (construction yard, barracks, factories, starport) and glide to it | no | Tab is taken (classic view, network board) |
 | E | select all your units on the visible map | yes | Original controls; Modern controls in 2D. Modern + 3D: E turns the camera |
 | Home | centre on the selected units (else buildings) | yes | Original controls; Modern controls in 2D. Modern + 3D: Home resets the camera |
 | Q / E | 3D: turn the camera left / right | no | **Modern controls** (3D) |

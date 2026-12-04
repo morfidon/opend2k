@@ -33,6 +33,8 @@ enum class KeyAction {
     LastAlarm,
     CentreBase,         // H   original: centre on the base (primary construction yard)
     NextUnit,           // N   original: SelectNextUnit + centre on it
+    NextFactory,        // B   not original: select the next factory (construction yard, barracks, factories, starport)
+    PrevFactory,        // Shift+B not original: the same backwards
     SelectAllOnScreen,  // E   original: SelectAllUnitsInArea (the visible map)
     CentreSelection,    // Home original: centre on the selected units / buildings
     PauseMenu,          // P   not original (Modern controls): the in-game menu (Esc everywhere)
