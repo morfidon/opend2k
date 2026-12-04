@@ -746,6 +746,7 @@ void World::tick() {
     uiSounds_.clear();
     std::erase_if(shots_, [&](const ShotEvent& e) { return e.tick + std::uint32_t(e.delay) + kShotEventTicks < gameTicks_; });
     std::erase_if(kills_, [&](const KillEvent& e) { return e.tick + kShotEventTicks < gameTicks_; });
+    if (!promotions_.empty()) std::erase_if(promotions_, [&](const PromotionEvent& e) { return e.tick + kShotEventTicks < gameTicks_; });
     if (mp_.active) applyMpRules();  // lobby rules: no frontend setting can change them
     if (timerValue_ != -1) --timerValue_;  // _gTimerValue
     for (int s = 0; s < kMaxSides; ++s)    // DoAI FUN_0041b610 for every enabled CAI
@@ -767,6 +768,7 @@ void World::tick() {
     updateCheats();  // not original: free cheat deliveries waiting for a delivery slot
     updateRally();   // not original: units that left a factory with a rally point
     updateAttackMoves();  // not original: attack-moving units engage / resume / guard
+    if (!vets_.empty()) updateVeterans();  // not original (veterancy.cpp): records, elite repair
     modelUpdate();
     updateBuildingRepair();  // FUN_0044a9f0
     updatePower();           // FUN_0044aae0
@@ -833,6 +835,7 @@ void World::freeUnit(Side& side, Unit& u) {
     if (t.specialBehavior == behaviour::kCarryall) --side.carryallsAlive;
     if (!moveRoutes_.empty()) cancelMoveRoute(side.id, u.index);
     if (!attackMoves_.empty()) cancelAttackMove(side.id, u.index);  // not original (attack_move.cpp)
+    if (!vets_.empty()) std::erase_if(vets_, [&](const VetRecord& v) { return v.side == side.id && v.unit == u.index; });
     u.state = UnitState::None;
     --side.unitsExistPerType[u.type];
     side.freeObject(u.index);

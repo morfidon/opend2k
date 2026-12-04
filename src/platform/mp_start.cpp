@@ -16,6 +16,7 @@ std::uint32_t lobbyRulesOf(const Settings& s) {
     if (s.attackMove) v |= r::kAttackMove | r::kPatrol;  // (patrols are attack-moves: one setting)
     if (s.unlimitedOrders) v |= r::kUnlimitedOrders;
     if (s.tacticalPause) v |= r::kTacticalPause;
+    if (s.veterancy) v |= r::kVeterancy;
     return v;
 }
 

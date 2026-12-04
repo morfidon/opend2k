@@ -100,6 +100,7 @@ std::uint32_t parseMpRules(const std::string& list) {
         else if (k == "queue") v |= r::kExtendedQueue;
         else if (k == "attack-move") v |= r::kAttackMove;
         else if (k == "patrol") v |= r::kPatrol;
+        else if (k == "veterancy") v |= r::kVeterancy;
         else if (k == "unlimited-orders") v |= r::kUnlimitedOrders;
         else if (k == "pause" || k == "tactical-pause") v |= r::kTacticalPause;
         else if (!k.empty() && k != "none") SDL_Log("--mp-rules: unknown rule '%s'", k.c_str());

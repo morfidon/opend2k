@@ -89,6 +89,10 @@
 namespace d2k::game {
 // Test hooks into World internals (declared as a friend in world.hpp).
 struct WorldTestAccess {
+    static void setVet(World& w, int side, int unit, int type, int kills, int rank) {  // (veterancy)
+        std::erase_if(w.vets_, [&](const VetRecord& v) { return v.side == side && v.unit == unit; });
+        w.vets_.push_back({side, unit, type, kills, rank});
+    }
     static int startReinforcement(World& w, int side, int x, int y, const std::uint8_t* u, int n, int a, int t) { return w.startReinforcement(side, x, y, u, n, a, t); }
     static void loadEvents(World& w, const formats::MisFile& m) { w.loadMissionEvents(m); }
     static Unit* nextUnitOnTile(World& w, int x, int y, int side, int& index) { return w.getNextUnitOnTile(x, y, side, index); }
@@ -4333,6 +4337,82 @@ void testPatrol() {
         w->orderPatrol(0, a, 20, 5);
         w->tick();
         CHECK(w->isPatrolling(0, a) == ((rules & mp_rules::kPatrol) != 0));
+    }
+}
+
+// Veterancy (not original; game/veterancy.cpp): kills give ranks with the rule on and nothing at all
+// with it off; ranks raise damage dealt and lower damage taken (integer percent); a save round trip
+// with veterans is identical; a multiplayer world follows the lobby rule bit.
+void testVeterancy() {
+    CombatFixture f;
+    auto make = [&](bool on) {
+        auto w = f.world(40, 12);
+        w->setVeterancy(on);
+        w->addUnit(0, kTank, 2, 5, 2, 5);
+        for (int i = 0; i < 4; ++i) w->addUnit(1, kDummy, 8 + 5 * i, 4 + (i % 3), 8 + 5 * i, 4 + (i % 3));
+        return w;
+    };
+    auto run = [](World& w) {
+        const int a = w.sides()[0].firstUnit;
+        w.orderAttackMove(0, a, 36, 5);
+        int promotedAt = -1;
+        for (int k = 0; k < 2500; ++k) {
+            w.tick();
+            for (const auto& e : w.promotionEvents())
+                if (e.tick == w.gameTicks() && promotedAt < 0) promotedAt = k;
+        }
+        return promotedAt;
+    };
+    {
+        auto off = make(false);
+        run(*off);
+        CHECK(off->sides()[0].unitsKilled == 4 && off->veterans().empty() && off->vetRank(0, off->sides()[0].firstUnit) == 0);
+        auto on = make(true);
+        const int promoted = run(*on);
+        const int a = on->sides()[0].firstUnit;
+        std::printf("veterancy: 4 kills -> rank %d (promoted at tick %d), records %zu\n", on->vetRank(0, a), promoted,
+                    on->veterans().size());
+        CHECK(on->sides()[0].unitsKilled == 4 && on->vetRank(0, a) == 1 && promoted > 0);
+        CHECK(on->veterans().size() == 1 && on->veterans()[0].kills == 4);
+    }
+    // The damage of one shell against a ranked and an unranked victim, from a ranked and an unranked firer.
+    {
+        auto w = f.world(20, 12);
+        w->setVeterancy(true);
+        const int t = w->addUnit(0, kTank, 2, 2, 2, 2);
+        const int v = w->addUnit(1, kTank, 10, 5, 10, 5);
+        auto hit = [&](int firer) {
+            Unit* u = w->unit(1, v);
+            u->health = 400;
+            w->damageTiles(10 * 32 + 16, 5 * 32 + 16, 0, w->rules().templates->bin.units[kTank].primaryWeapon, 0, firer, false);
+            return 400 - u->health;
+        };
+        const int base = hit(kNoIndex);
+        WorldTestAccess::setVet(*w, 0, t, kTank, 3, 1);  // the firer: rank 1
+        const int ranked = hit(t);
+        WorldTestAccess::setVet(*w, 1, v, kTank, 10, 3);  // the victim: elite
+        const int both = hit(t);
+        std::printf("veterancy: shell damage %d, rank-1 firer %d, rank-1 firer on an elite %d\n", base, ranked, both);
+        CHECK(base > 0 && ranked == base * 110 / 100 && both == (base * 110 / 100) * 70 / 100);
+    }
+    // Saved with a veteran mid-fight: identical afterwards; a game without the rule has no QOL tail.
+    auto orders = [](World& w, std::uint32_t step) {
+        if (step == 2) w.orderAttackMove(0, w.sides()[0].firstUnit, 36, 5);
+    };
+    const RoundTripReport r = saveRoundTrip([&] { return make(true); }, 700, 1500, orders, 50);
+    reportRoundTrip("veterancy", r);
+    CHECK(r.ok);
+    {
+        auto plain = make(false);
+        auto ruled = make(true);
+        CHECK(saveWorldState(*ruled).size() > saveWorldState(*plain).size());
+    }
+    // Multiplayer: the lobby bit, not the single-player flag.
+    for (std::uint32_t rules : {0u, mp_rules::kVeterancy}) {
+        auto w = make(false);
+        w->setHumanSides(0b011);
+        w->setMpRules(rules | mp_rules::kAttackMove);
+        CHECK(w->veterancyOn() == (rules != 0));
     }
 }
 
@@ -12305,6 +12385,7 @@ int main() {
         testAffordEta();
         testAttackMove();
         testPatrol();
+        testVeterancy();
         std::printf("%s\n", failures ? "QOL TESTS FAILED" : "qol tests passed");
         return failures ? 1 : 0;
     }
@@ -12589,6 +12670,7 @@ int main() {
     testAttackMove();
     testAttackMoveSaveRoundTrip();
     testPatrol();
+    testVeterancy();
     testAutoQueueCounts();
     testAutoQueueOrder();
     testAutoQueueCancel();

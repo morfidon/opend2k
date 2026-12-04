@@ -736,6 +736,7 @@ inline constexpr std::uint32_t kUnlimitedOrders = 1u << 5;  // "Order limit": al
 inline constexpr std::uint32_t kTacticalPause = 1u << 6;    // pause requests (frontend / network layer)
 inline constexpr std::uint32_t kDynamicFog = 1u << 7;
 inline constexpr std::uint32_t kPatrol = 1u << 8;           // patrol orders (with attack-move: they are attack-moves)
+inline constexpr std::uint32_t kVeterancy = 1u << 9;        // units gain ranks from kills (veterancy.cpp)
 // (Cheats have no bit: always off in multiplayer - cheat orders are dropped.)
 }  // namespace mp_rules
 
@@ -832,6 +833,18 @@ struct AttackMove {
 };
 // A patrol (not original; attack_move.cpp): the unit attack-moves between two tiles for ever. It
 // lives only while the unit's AttackMove record does (that record's dest is the end it heads for).
+// Veterancy (not original; veterancy.cpp): a ground unit that has scored kills. Sparse - only units
+// with a kill have one - and dropped when the unit is gone or its slot holds another type.
+struct VetRecord {
+    int side = 0, unit = kNoIndex, type = 0;
+    int kills = 0, rank = 0;  // rank 0..3
+};
+// A promotion (render-only output like KillEvent): the frontend's rank-up flash.
+struct PromotionEvent {
+    std::uint32_t tick = 0;
+    int side = 0, unit = 0, rank = 0;
+    int x = 0, y = 0;  // pixels
+};
 struct PatrolRoute {
     int side = 0, unit = kNoIndex, type = 0;
     int ax = 0, ay = 0, bx = 0, by = 0;  // the two ends (a = where the order found the unit)
@@ -1088,7 +1101,23 @@ public:
     const std::vector<PatrolRoute>& patrols() const { return patrols_; }
     bool isPatrolling(int side, int unitIndex) const;
     // Whether the save's QOL tail (v14+, savegame.cpp) has anything to hold.
-    bool qolTailPresent() const { return !patrols_.empty(); }
+    bool qolTailPresent() const { return !patrols_.empty() || veterancy_ || !vets_.empty(); }
+
+    // ===================================================================================
+    // Veterancy (not original; veterancy.cpp): units gain ranks 1..3 from kills (kVetKills); each
+    // rank: +kVetPercent % damage dealt, -kVetPercent % damage taken; elite (3) units repair to 50 %.
+    // A rule of the game: multiplayer mp_rules::kVeterancy, single player setVeterancy at the start
+    // (saved). Off: no records, nothing changes.
+    // ===================================================================================
+    static constexpr int kVetKills[3] = {3, 6, 10};
+    static constexpr int kVetPercent = 10;
+    static constexpr std::uint32_t kVetRepairTicks = 30;
+    void setVeterancy(bool on) { veterancy_ = on; }
+    bool veterancyOn() const;
+    int vetRank(int side, int unitIndex) const;  // 0 = none
+    const std::vector<VetRecord>& veterans() const { return vets_; }
+    // Promotions during the last kShotEventTicks ticks (render only).
+    const std::vector<PromotionEvent>& promotionEvents() const { return promotions_; }
 
     // ===================================================================================
     // "Unit movement: Modern" (not original; modern_move.cpp, docs/modern-movement.md): ground
@@ -1910,6 +1939,13 @@ private:
     std::vector<MoveRoute> moveRoutes_;
     std::vector<AttackMove> attackMoves_;    // not original (attack_move.cpp); saved from v9
     std::vector<PatrolRoute> patrols_;       // not original (attack_move.cpp); saved from v14 (the QOL tail)
+    bool veterancy_ = false;                 // not original (veterancy.cpp): the single-player rule; saved from v15
+    std::vector<VetRecord> vets_;            // not original (veterancy.cpp); saved from v15 (the QOL tail)
+    std::vector<PromotionEvent> promotions_; // render-only output (not saved, never read by the model)
+    const VetRecord* vetRecord(int side, int unitIndex) const;
+    void vetCreditKill(int side, int firer);
+    std::uint32_t vetScaleDamage(std::uint32_t dmg, int firerRank, int victimRank) const;
+    void updateVeterans();
     // Modern movement (not original; modern_move.cpp): the switch is saved (v10: the world
     // section's modern tail); the rest is scratch rebuilt every tick, not saved.
     bool modernMovement_ = false;

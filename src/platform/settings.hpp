@@ -552,6 +552,9 @@ struct Settings {
     // upgrade can be started. On in the Enhanced / 3D presets, off in Original (the classic sidebar shows no pulse
     // unless it is turned on there). Presentation only. settings.ini "upgradeReminder".
     bool upgradeReminder = false;
+    // Veterancy (not original; game/veterancy.cpp): a rule of new single-player games - units gain ranks from
+    // kills. Off by default, not part of any preset (multiplayer: the lobby rule). settings.ini "veterancy".
+    bool veterancy = false;
     int armyKey = 2;  // F2 through F4, free in both control schemes.
     char alarmKey = 'J';  // J, K or L; unoccupied in both battlefield control schemes.
     // Smooth driving (not original; docs/STATUS.md "Smooth driving", render/smooth_drive.hpp): ground

@@ -401,6 +401,8 @@ void Session::createWorld() {
     groups_.clear();
     // "Unit movement" (not original): a rule of this game (GameStart; a load overwrites it from the save).
     world.setModernMovement(g.start.movement < 0 ? settings_.modernMovement : g.start.modernMovement());
+    // Veterancy (not original): single player from Options (a save overwrites it); multiplayer: the lobby rule.
+    if (!world.multiplayer()) world.setVeterancy(settings_.veterancy);
     if (cfg_.battle) orderBattle(world);
     if (cfg_.selectAll) {
         // D2K_SELECT=infantry|vehicles (check): only those units, e.g. to hear each Emperor reply set.
@@ -4795,6 +4797,48 @@ void Session::drawWormWarnings(const game::World& world, const render::Camera& c
     }
 }
 
+// Veterancy (not original; game/veterancy.cpp): 1..3 gold chevrons over each ranked unit in sight
+// (the elite's third one brighter), stacked above where the health bar sits. Cloaked enemies stay hidden.
+void Session::drawVeteranChevrons(const game::World& world, const render::Camera& cam) {
+    if (classicUi() || !skin_ || world.veterans().empty()) return;
+    const auto& T = world.rules().templates->bin;
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    for (const game::VetRecord& v : world.veterans()) {
+        const int rank = world.vetRank(v.side, v.unit);
+        if (rank <= 0) continue;
+        const auto& u = world.sides()[std::size_t(v.side)].units[std::size_t(v.unit)];
+        if (u.flags & 0x140) continue;  // (carried / hidden)
+        if (v.side != playerSide_ && (u.flags & game::unit_flags::kCloaked)) continue;
+        const int tx = game::fixToPixel(u.posX) >> 5, ty = game::fixToPixel(u.posY) >> 5;
+        if (!world.inBounds(tx, ty) || world.outsideSight(tx, ty) ||
+            (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))
+            continue;
+        const float ux = float(game::fixToPixel(u.posX)), uy = float(game::fixToPixel(u.posY));
+        const float lift = T.units[u.type].isInfantry ? 14.0f : 20.0f;
+        float sx = 0, sy = 0;
+        if (view3d()) {
+            if (!view3d()->worldToScreen(ux, uy, lift, sx, sy) || !std::isfinite(sx) || !std::isfinite(sy)) continue;
+        } else {
+            sx = (ux - cam.x) * cam.zoom;
+            sy = (uy - lift - cam.y) * cam.zoom;
+        }
+        if (sx < -20 || sx > float(viewW_) + 20 || sy < -20 || sy > float(viewH_) + 20) continue;
+        const float w = std::max(4.0f, skin_->px(4.0f)), h = std::max(2.0f, skin_->px(2.2f)), gap = std::max(2.0f, skin_->px(1.8f));
+        for (int c = 0; c < rank; ++c) {
+            const float y = sy - float(c) * gap;
+            const bool elite = rank == 3 && c == 2;
+            const render::Colour col = elite ? render::Colour{255, 240, 170, 255} : render::Colour{240, 190, 90, 255};
+            for (int o = 0; o < 2; ++o) {  // a dark outline, then the chevron
+                const float t = o == 0 ? 1.0f : 0.0f;
+                if (o == 0) SDL_SetRenderDrawColor(r_, 20, 12, 4, 200);
+                else SDL_SetRenderDrawColor(r_, col.r, col.g, col.b, col.a);
+                SDL_RenderLine(r_, sx - w - t, y - h - t, sx, y + t);
+                SDL_RenderLine(r_, sx, y + t, sx + w + t, y - h - t);
+            }
+        }
+    }
+}
+
 void Session::drawStatusOverlays(const game::World& world, const render::Camera& cam) {
     if (classicUi() || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
     const Uint64 nowMs = SDL_GetTicks();
@@ -5847,6 +5891,7 @@ void Session::renderFrame(Ui& ui) {
     drawStatusOverlays(world, cam);
     drawKillPopups(world, cam);
     drawWormWarnings(world, cam);
+    drawVeteranChevrons(world, cam);
     drawOffscreenThreat(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain

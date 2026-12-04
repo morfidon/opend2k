@@ -889,6 +889,8 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
         return true;
     };
     const int rInt = static_cast<int>(R);
+    // Veterancy (not original; veterancy.cpp): the firer's rank raises the damage (0 without records).
+    const int firerRank = vets_.empty() || attacker < 0 || attacker >= kMaxSides ? 0 : vetRank(attacker, firer);
     for (int vs = 0; vs < kMaxSides; ++vs) {
         Side& S = sides_[vs];
         if (!high) {
@@ -906,6 +908,7 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                 closestBuildingTileManhattan(b, tx, ty, cx, cy);
                 std::uint32_t dmg = 0;
                 if (!amount(bt.armorType, px - cx * 32 - 16, py - cy * 32 - 16, dmg)) continue;
+                if (firerRank > 0) dmg = vetScaleDamage(dmg, firerRank, 0);
                 if (b.side != attacker && !(b.flags & 6)) {
                     b.flags |= building_flags::kWasAttacked;
                     if (isHuman(vs)) {
@@ -936,6 +939,7 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                         b.attackerIndex = firer;
                         b.attackerSide = static_cast<std::uint8_t>(attacker);
                         ++sides_[sideByte & 7].buildingsKilled;
+                        if (sideByte != vs && bt.specialBehavior != building_behaviour::kWall) vetCreditKill(attacker, firer);
                         if (attacker >= 0 && attacker < kMaxSides && sideByte != vs)  // (render only)
                             kills_.push_back({gameTicks_, attacker, firer, vs, (b.tileX + b.maxX + 1) * 16, (b.tileY + b.maxY + 1) * 16, true});
                     }
@@ -961,6 +965,7 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
             if (!ok) continue;
             std::uint32_t udmg = 0;
             if (!amount(ut.armorType, px - px16(u.posX), py - px16(u.posY), udmg)) continue;
+            if (!vets_.empty()) udmg = vetScaleDamage(udmg, firerRank, vetRank(vs, i));
             const std::int32_t dmg = static_cast<std::int32_t>(udmg);
             u.flags = uf | kAttacked;
             if (dmg < u.health) {
@@ -997,6 +1002,7 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                     u.attackerIndex = firer;
                     u.attackerSide = static_cast<std::uint8_t>(attacker);
                     ++sides_[sideByte & 7].unitsKilled;
+                    if (notWorm && sideByte != vs) vetCreditKill(attacker, firer);  // (not original: veterancy)
                     if (notWorm && attacker >= 0 && attacker < kMaxSides && sideByte != vs)  // (render only)
                         kills_.push_back({gameTicks_, attacker, firer, vs, px16(u.posX), px16(u.posY), false});
                 }

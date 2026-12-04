@@ -211,6 +211,7 @@ Settings Settings::load() {
             else if (k == "armyKey" && v.size() == 2 && v[0] == 'F' && v[1] >= '2' && v[1] <= '4') s.armyKey = v[1] - '0';
             else if (k == "alarmKey" && v.size() == 1 && v[0] >= 'J' && v[0] <= 'L') s.alarmKey = v[0];
             else if (k == "upgradeReminder") { s.upgradeReminder = v != "0"; sawUpgradeReminder = true; }
+            else if (k == "veterancy") s.veterancy = v != "0";
             else if (k == "smoothDriving") { s.smoothDriving = v != "0"; sawSmoothDriving = true; }
             else if (k == "buildingPlacement") { s.buildingPlacement = buildingPlacementFrom(v); sawPlacement = true; }
             else if (k == "buildingPlacementRev") sawPlacementRev = toI(v, 0) >= 3;
@@ -593,6 +594,7 @@ void Settings::write(std::ostream& out) const {
         << "armyKey=F" << armyKey << "\n"
         << "alarmKey=" << alarmKey << "\n"
         << "upgradeReminder=" << (upgradeReminder ? 1 : 0) << "\n"
+        << "veterancy=" << (veterancy ? 1 : 0) << "\n"
         << "smoothDriving=" << (smoothDriving ? 1 : 0) << "\n"
         << "buildingPlacement=" << buildingPlacementName(buildingPlacement) << "\n"
         << "buildingPlacementRev=3\n"

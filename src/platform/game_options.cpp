@@ -448,7 +448,8 @@ int gameplayOptionRows(Ui& ui, Settings& s, const std::function<SDL_FRect(int)>&
     limitChoices(ui, s, row(6), row(7));
     // Not original: Modern movement (game/modern_move.cpp); a rule of the game, chosen when it starts.
     int mv = s.modernMovement ? 1 : 0;
-    if (ui.choice(row(8), tr("Unit movement (new games)"), mv, trList({"Original", "Modern"}))) s.modernMovement = mv == 1;
+    if (ui.choice(leftHalf(row(8)), tr("Unit movement (new games)"), mv, trList({"Original", "Modern"}))) s.modernMovement = mv == 1;
+    ui.toggle(rightHalf(row(8)), tr("Veterancy (new games)"), s.veterancy);  // not original (game/veterancy.cpp)
     // Not original: the tactical pause (Space; platform/session.cpp), the minimap without radar.
     if (s.controls == Settings::Controls::Original) {  // (the right button only deselects with Original controls)
         ui.toggle(leftWide(row(9)), tr("Tactical pause (Space)"), s.tacticalPause);

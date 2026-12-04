@@ -124,6 +124,7 @@ add_library(d2k_core STATIC
     src/game/cheats.cpp
     src/game/rally.cpp
     src/game/attack_move.cpp
+    src/game/veterancy.cpp
     src/game/shroud.cpp
     src/game/mission.cpp
     src/game/mission_ext.cpp
