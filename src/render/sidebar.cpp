@@ -42,7 +42,33 @@ bool Sidebar::contains(float x, float y) const { return inRect(area_, x, y) || i
 void Sidebar::scrollBy(float px) {
     const int t = int(tab_);
     const float maxS = std::max(0.0f, contentH_ - (tray_.h - skin_.px(6)));
-    scroll_[t] = std::clamp(scroll_[t] + px, 0.0f, maxS);
+    scrollTarget_[t] = std::clamp(scrollTarget_[t] + px, 0.0f, maxS);
+    scroll_[t] = std::clamp(scroll_[t], 0.0f, maxS);
+}
+
+float Sidebar::readyFlashFor(int key, bool ready, Uint64 now) {
+    if (!ready) return 0.0f;
+    for (auto& tr : readyTracks_) {
+        if (tr.key == key) {
+            tr.seenThisFrame = true;
+            const float elapsed = float(now >= tr.sinceMs ? now - tr.sinceMs : 0);
+            return elapsed < 450.0f ? (1.0f - elapsed / 450.0f) : 0.0f;
+        }
+    }
+    readyTracks_.push_back({key, now, true});
+    return 1.0f;
+}
+
+float Sidebar::clickPopFor(int key, Uint64 now) const {
+    if (clickPopKey_ != key || now < clickPopMs_) return 0.0f;
+    const float elapsed = float(now - clickPopMs_);
+    if (elapsed >= 140.0f) return 0.0f;
+    return std::sin((elapsed / 140.0f) * 3.14159265f);
+}
+
+void Sidebar::triggerClickPop(int key) {
+    clickPopKey_ = key;
+    clickPopMs_ = SDL_GetTicks();
 }
 
 void Sidebar::scroll(float x, float y, float wheel) {
@@ -175,15 +201,25 @@ void Sidebar::drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const ga
 
 // Ready / Hold (Display__DrawNormalSideBarMenu): in the original pulsing green (r = b = 20 + t,
 // g = 210 + t, t 0..40 per drawn frame), centred on a dark pill, the slot framed in the same colour.
-void Sidebar::drawReadyText(const SDL_FRect& slot, const char* text) {
+// When `flash > 0` (just became READY), adds a brief bright edge flash and subtle pill micro-bounce.
+void Sidebar::drawReadyText(const SDL_FRect& slot, const char* text, float flash) {
     const SDL_FRect rc = skin_.bezelInner(slot);
     const int t = int(SDL_GetTicks() / 16 % 41);
     const Colour c{Uint8(20 + t), Uint8(210 + t), Uint8(20 + t), 255};
     const float one = std::max(1.0f, std::round(skin_.k() * 0.75f));
     skin_.outline(rc, c, one);
+    if (flash > 0.0f) {
+        const float expand = (1.0f - flash) * skin_.px(2.5f);
+        const SDL_FRect glow{rc.x - expand, rc.y - expand, rc.w + 2 * expand, rc.h + 2 * expand};
+        skin_.outline(glow, Colour{170, 255, 140, Uint8(std::clamp(int(flash * 220), 0, 220))},
+                      std::max(1.0f, skin_.px(1.5f)));
+        skin_.fill(rc, Colour{160, 255, 140, Uint8(std::clamp(int(flash * 75), 0, 75))});
+    }
+    const float bounce = flash > 0.0f ? std::sin(flash * 3.14159265f) * skin_.px(2.2f) : 0.0f;
     const float ts = skin_.ts();
     const float tw = skin_.textW(text, ts, true), th = skin_.textH(ts);
-    const SDL_FRect back{std::round(rc.x + (rc.w - tw) / 2 - skin_.px(4)), std::round(rc.y + rc.h * 0.36f - th / 2 - skin_.px(1)),
+    const SDL_FRect back{std::round(rc.x + (rc.w - tw) / 2 - skin_.px(4)),
+                         std::round(rc.y + rc.h * 0.36f - th / 2 - skin_.px(1) - bounce),
                          std::round(tw + skin_.px(8)), std::round(th + skin_.px(2))};
     skin_.fill(back, Colour{0, 0, 0, 170});
     skin_.label(text, back.x + skin_.px(4), back.y + skin_.px(1), c, ts, true);
@@ -191,22 +227,24 @@ void Sidebar::drawReadyText(const SDL_FRect& slot, const char* text) {
 
 // Not original (extended production queue, re/notes/economy.md §10): a badge at the icon's
 // top-left with the queued count, or an infinity mark (a lemniscate).
-void Sidebar::drawQueueCount(const SDL_FRect& slot, const game::AutoQueueState& st) {
+void Sidebar::drawQueueCount(const SDL_FRect& slot, const game::AutoQueueState& st, float pop) {
     const SDL_FRect rc = skin_.bezelInner(slot);
     const float ts = skin_.ts(), th = skin_.textH(ts);
     const std::string n = std::to_string(st.count);
     const float bw = st.infinite ? th * 1.7f : skin_.textW(n, ts, true) + skin_.px(6), bh = th + skin_.px(1);
-    const SDL_FRect badge{rc.x + skin_.px(2), rc.y + skin_.px(2), std::round(bw), std::round(bh)};
+    const float pad = pop > 0.0f ? std::round(pop * skin_.px(1.5f)) : 0.0f;
+    const SDL_FRect badge{rc.x + skin_.px(2) - pad, rc.y + skin_.px(2) - pad, std::round(bw) + 2 * pad, std::round(bh) + 2 * pad};
     skin_.fill(badge, Colour{0, 0, 0, 190});
-    skin_.outline(badge, UiSkin::kGold, std::max(1.0f, std::round(skin_.k() * 0.6f)));
+    const Colour rim = pop > 0.0f ? Colour{255, 240, 180, 255} : UiSkin::kGold;
+    skin_.outline(badge, rim, std::max(1.0f, std::round(skin_.k() * (0.6f + 0.5f * pop))));
     if (!st.infinite) {
-        skin_.label(n, badge.x + skin_.px(3), badge.y + skin_.px(0.5f), UiSkin::kGold, ts, true);
+        skin_.label(n, badge.x + pad + skin_.px(3), badge.y + pad + skin_.px(0.5f), rim, ts, true);
         return;
     }
-    const float cx = badge.x + bw / 2, cy = badge.y + bh / 2, a = bw * 0.38f;
+    const float cx = badge.x + badge.w / 2, cy = badge.y + badge.h / 2, a = bw * 0.38f;
     constexpr int kN = 48;
     SDL_FPoint pts[kN + 1];
-    SDL_SetRenderDrawColor(skin_.renderer(), UiSkin::kGold.r, UiSkin::kGold.g, UiSkin::kGold.b, 255);
+    SDL_SetRenderDrawColor(skin_.renderer(), rim.r, rim.g, rim.b, 255);
     for (float o : {-0.5f, 0.0f, 0.5f}) {
         for (int i = 0; i <= kN; ++i) {
             const float t = float(i) * 6.2831853f / kN, sn = std::sin(t), d = 1 + sn * sn;
@@ -218,7 +256,15 @@ void Sidebar::drawQueueCount(const SDL_FRect& slot, const game::AutoQueueState& 
 
 void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hover) {
     const int house = w.sides()[side].house;
-    const SDL_FRect& rc = it.rc;
+    const Uint64 now = SDL_GetTicks();
+    const int animKey = itemAnimKey(it.kind, it.type);
+    const float pop = clickPopFor(animKey, now);
+    SDL_FRect rc = it.rc;
+    if (pop > 0.0f && (it.kind == Item::Building || it.kind == Item::Unit || it.kind == Item::Upgrade || it.kind == Item::Port)) {
+        const float shrinkX = rc.w * 0.03f * pop;
+        const float shrinkY = rc.h * 0.03f * pop;
+        rc = {rc.x + shrinkX, rc.y + shrinkY, rc.w - 2 * shrinkX, rc.h - 2 * shrinkY};
+    }
     const SDL_FRect ir = skin_.bezelInner(rc);  // the picture inside the bezel
     const float ts = skin_.ts() * 0.92f;
     using B = UiSkin::Bezel;
@@ -264,7 +310,8 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         if (bq.active && bq.type == it.type) q = bq;
         drawSlotIcon(rc, it.iconFrame, buildingIconGreyed(bq, it.type), q, house, bz);
         cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
-        if (q.ready) drawReadyText(rc, tr("READY"));
+        const float flash = readyFlashFor(animKey, q.ready, now);
+        if (q.ready) drawReadyText(rc, tr("READY"), flash);
         else if (q.onHold) drawReadyText(rc, tr("HOLD"));
         break;
     }
@@ -276,10 +323,11 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         const game::QueueState q = w.unitQueueFor(side, it.type);
         drawSlotIcon(rc, it.iconFrame, busy && !mine && (!extendedQueue || special), q, house, bz);
         if (!special) cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
-        if (q.active && q.ready) drawReadyText(rc, tr("READY"));
+        const float flash = readyFlashFor(animKey, q.active && q.ready, now);
+        if (q.active && q.ready) drawReadyText(rc, tr("READY"), flash);
         else if (q.active && q.onHold) drawReadyText(rc, tr("HOLD"));
         const game::AutoQueueState st = w.autoQueueFor(side, it.type);
-        if (st.infinite || st.count > 1 || (extendedQueue && st.count == 1)) drawQueueCount(rc, st);
+        if (st.infinite || st.count > 1 || (extendedQueue && st.count == 1)) drawQueueCount(rc, st, pop);
         break;
     }
     case Item::Upgrade: {
@@ -366,6 +414,15 @@ void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouse
             skin_.label(n, b.x + (b.w - skin_.textW(n, ts, true)) / 2, b.y, Colour{255, 255, 255, 255}, ts, true);
         }
     }
+    // Sliding accent bar beneath the active tab.
+    if (tabIndicatorX_ >= 0.0f) {
+        const SDL_FRect activeRc = tabRc_[int(tab_)];
+        const float barH = std::max(2.0f, skin_.px(2.0f));
+        const Colour a = skin_.accent();
+        skin_.fill({std::round(tabIndicatorX_ + skin_.px(2)), std::round(activeRc.y + activeRc.h + skin_.px(1)),
+                    std::round(activeRc.w - skin_.px(4)), barH},
+                   Colour{a.r, a.g, a.b, 235});
+    }
 }
 
 SDL_FRect Sidebar::arrowRect(int i) const {
@@ -376,7 +433,7 @@ SDL_FRect Sidebar::arrowRect(int i) const {
 void Sidebar::drawFooter(float mouseX, float mouseY) {
     const int hot = arrowAt(mouseX, mouseY);
     const float maxS = std::max(0.0f, contentH_ - (tray_.h - skin_.px(6)));
-    const float s = scroll_[int(tab_)];
+    const float s = scrollTarget_[int(tab_)];
     using S = UiSkin::State;
     for (int i = 0; i < 2; ++i) {
         const bool can = i == 0 ? s > 0 : s < maxS - 0.5f;
@@ -393,6 +450,10 @@ int Sidebar::arrowAt(float x, float y) const {
 
 void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float mouseX, float mouseY) {
     area_ = area;
+    const Uint64 now = SDL_GetTicks();
+    const float dt = lastDrawMs_ == 0 ? 0.0f : std::clamp(float(now >= lastDrawMs_ ? now - lastDrawMs_ : 0) * 0.001f, 0.0f, 0.05f);
+    lastDrawMs_ = now;
+    for (auto& tr : readyTracks_) tr.seenThisFrame = false;
     const float k = skin_.k();
     footer_ = SDL_FRect{area.x, area.y + area.h - skin_.px(26), area.w, skin_.px(26)};
     // The column background is the command panel's; a fine groove separates the sections.
@@ -413,6 +474,14 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     const float tabW = std::floor((tabsW - 3 * tabGap) / 4);
     for (int i = 0; i < 4; ++i)
         tabRc_[i] = SDL_FRect{std::round(tabsX + i * (tabW + tabGap)), area.y + skin_.px(5), tabW, skin_.px(22)};
+    const float targetTabX = tabRc_[int(tab_)].x;
+    if (tabIndicatorX_ < 0.0f || dt <= 0.0f) {
+        tabIndicatorX_ = targetTabX;
+    } else {
+        const float alpha = 1.0f - std::exp(-dt / 0.045f);
+        tabIndicatorX_ += (targetTabX - tabIndicatorX_) * alpha;
+        if (std::abs(targetTabX - tabIndicatorX_) < 0.5f) tabIndicatorX_ = targetTabX;
+    }
     tray_ = SDL_FRect{tabsX, area.y + skin_.px(31), tabsW, footer_.y - skin_.px(2) - (area.y + skin_.px(31))};
     skin_.well(tray_);
     drawTabs(w, side, mouseX, mouseY);
@@ -442,9 +511,16 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     if (col) y += rowPitch_;
     contentH_ = y;
     const int t = int(tab_);
-    if (jumpPending_ && jumpY >= 0) scroll_[t] = jumpY;
+    if (jumpPending_ && jumpY >= 0) scrollTarget_[t] = scroll_[t] = jumpY;
     jumpPending_ = false;
     scrollBy(0);  // clamp
+    if (dt > 0.0f) {
+        const float alpha = 1.0f - std::exp(-dt / 0.045f);
+        scroll_[t] += (scrollTarget_[t] - scroll_[t]) * alpha;
+        if (std::abs(scrollTarget_[t] - scroll_[t]) < 0.5f) scroll_[t] = scrollTarget_[t];
+    } else {
+        scroll_[t] = scrollTarget_[t];
+    }
     const float s = scroll_[t];
     // Clip to the tray (bezel shadows may spill into its padding).
     const SDL_Rect clip{int(tray_.x + 1), int(tray_.y + 1), int(std::ceil(tray_.w - 2)), int(std::ceil(tray_.h - 2))};
@@ -475,6 +551,9 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
                     std::round(skin_.lineH() + skin_.px(4))}, Colour{6, 5, 4, 220});
         skin_.label(msg, tx, ty, UiSkin::kDim);
     }
+    readyTracks_.erase(
+        std::remove_if(readyTracks_.begin(), readyTracks_.end(), [](const ReadyTrack& tr) { return !tr.seenThisFrame; }),
+        readyTracks_.end());
     SDL_SetRenderClipRect(skin_.renderer(), nullptr);
     drawPower(powerPercent);
     // Scroll hint: a soft shadow at the tray edge that has more content beyond it.
@@ -516,20 +595,28 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             return {};
         case Item::Port:
             if (w.starportBusy(side)) return {};
+            triggerClickPop(itemAnimKey(it.kind, it.type));
             return {button == SDL_BUTTON_RIGHT ? SidebarAction::StarportUnpick : SidebarAction::StarportPick, it.type};
         case Item::Upgrade: {
             // Original page: left = GenerateUpgradePickOrder (starts it, or resumes it from hold),
             // right = GenerateUpgradeCancelOrder for that type (hold, then cancel).
             const game::QueueState uq = w.upgradeQueue(side);
-            if (button == SDL_BUTTON_RIGHT)
+            if (button == SDL_BUTTON_RIGHT) {
+                if (uq.active && uq.type == it.type) triggerClickPop(itemAnimKey(it.kind, it.type));
                 return uq.active && uq.type == it.type ? SidebarAction{SidebarAction::CancelUpgrade, it.type} : SidebarAction{};
+            }
             if (uq.active && uq.type != it.type) return {};
+            triggerClickPop(itemAnimKey(it.kind, it.type));
             return {SidebarAction::Upgrade, it.group};
         }
         case Item::Building: {
             const auto q = w.buildingQueue(side);
             const bool mine = q.active && q.type == it.type;
-            if (button == SDL_BUTTON_RIGHT) return mine ? SidebarAction{SidebarAction::CancelBuilding, it.type} : SidebarAction{};
+            if (button == SDL_BUTTON_RIGHT) {
+                if (mine) triggerClickPop(itemAnimKey(it.kind, it.type));
+                return mine ? SidebarAction{SidebarAction::CancelBuilding, it.type} : SidebarAction{};
+            }
+            triggerClickPop(itemAnimKey(it.kind, it.type));
             if (mine && q.ready) return {SidebarAction::BeginPlacement, it.type};
             return {SidebarAction::BuildBuilding, it.type};
         }
@@ -538,10 +625,12 @@ SidebarAction Sidebar::click(float x, float y, int button, const game::World& w,
             const int beh = w.rules().templates->bin.units[it.type].specialBehavior;
             if (launchable(beh)) {
                 if (button == SDL_BUTTON_RIGHT || !w.unitQueueFor(side, it.type).ready) return {};
+                triggerClickPop(itemAnimKey(it.kind, it.type));
                 if (beh == game::behaviour::kOrnithopter || beh == game::behaviour::kDeathHand)
                     return {SidebarAction::TargetWeapon, beh};
                 return {SidebarAction::SpecialWeapon, beh};
             }
+            triggerClickPop(itemAnimKey(it.kind, it.type));
             if (button == SDL_BUTTON_RIGHT) return {SidebarAction::CancelUnit, it.type};
             return {SidebarAction::BuildUnit, it.type};
         }

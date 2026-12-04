@@ -88,13 +88,23 @@ private:
     void drawTabs(const game::World& w, int side, float mouseX, float mouseY);
     void drawItem(const Item& it, const game::World& w, int side, bool hover);
     void drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const game::QueueState& q, int house, UiSkin::Bezel st);
-    void drawReadyText(const SDL_FRect& rc, const char* text);
-    void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st);
+    void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f);
+    void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st, float pop = 0.0f);
     void drawPower(unsigned percent);
     void drawFooter(float mouseX, float mouseY);
     int arrowAt(float x, float y) const;
     SDL_FRect arrowRect(int i) const;
     void scrollBy(float px);
+    static int itemAnimKey(Item::Kind kind, int type) { return (int(kind) << 16) | (type & 0xFFFF); }
+    float readyFlashFor(int key, bool ready, Uint64 now);
+    float clickPopFor(int key, Uint64 now) const;
+    void triggerClickPop(int key);
+
+    struct ReadyTrack {
+        int key = -1;
+        Uint64 sinceMs = 0;
+        bool seenThisFrame = false;
+    };
 
     UiSkin& skin_;
     SpriteCache& sprites_;
@@ -105,6 +115,12 @@ private:
     Section section_ = Section::None;
     bool jumpPending_ = false;
     float scroll_[4] = {0, 0, 0, 0};
+    float scrollTarget_[4] = {0, 0, 0, 0};
+    float tabIndicatorX_ = -1.0f;
+    Uint64 lastDrawMs_ = 0;
+    int clickPopKey_ = -1;
+    Uint64 clickPopMs_ = 0;
+    std::vector<ReadyTrack> readyTracks_;
     float contentH_ = 0, rowPitch_ = 0;
     int pressedArrow_ = -1;
     bool pressed_ = false;  // left button held on an item (pressed bezel while over it)
