@@ -1988,12 +1988,15 @@ int App::run() {
             float paceHz = pace.hz;
             bool precise = pace.precise;
             // Throttle hard when nothing moves fast: menus, the lobby, a paused game, an unfocused or minimized window.
+            // Never stall an active networked lockstep match to 10/30 Hz: a minimized/unfocused peer that stops
+            // polling/flushing for 33-100 ms inflates RTT/jitter and forces adaptive input delay up for everyone.
             const bool oneFrameMode = opt_.smoke || opt_.frames > 1 || !shot.empty() || !opt_.menuScreenshot.empty() || !opt_.recordDir.empty();
             if (!oneFrameMode) {
                 const SDL_WindowFlags wf = SDL_GetWindowFlags(window_);
+                const bool activeNet = session_ && session_->isNetGame() && !session_->paused();
                 float cap = 0;
-                if (wf & SDL_WINDOW_MINIMIZED) cap = 10.0f;
-                else if (!(wf & SDL_WINDOW_INPUT_FOCUS)) cap = 30.0f;
+                if (wf & SDL_WINDOW_MINIMIZED) cap = activeNet ? 60.0f : 10.0f;
+                else if (!(wf & SDL_WINDOW_INPUT_FOCUS)) cap = activeNet ? 0.0f : 30.0f;
                 else if (!session_ || session_->paused()) cap = 30.0f;
                 if (cap > 0 && (paceHz <= 0 || cap < paceHz)) {
                     paceHz = cap;

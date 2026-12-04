@@ -144,6 +144,7 @@ public:
     // slowest peer, slow down a little; > 1: behind, catch up a little).
     std::uint32_t inputDelay() const { return delay_; }
     double paceFactor(std::uint64_t nowMs) const;
+    double currentPaceFactor() const { return paceSmooth_; }
     // The smoothed round trip to that player's machine in ms (-1 unknown; 0 for the local player).
     int rttMs(int player) const;
     // Whether this peer makes the decisions nobody announced (the lowest player still in the game).
@@ -277,6 +278,7 @@ private:
     mutable std::uint64_t waitSince_ = 0;
     mutable bool waiting_ = false;
     mutable double paceSmooth_ = 1.0;  // paceFactor() eased over calls
+    mutable std::uint64_t lastPaceMs_ = 0;
     std::uint64_t leaveAt_ = 0;
 };
 

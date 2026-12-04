@@ -598,12 +598,12 @@ void Session::drawNetBoard(Ui& ui) {
     ui.panel(box);
     ui.outline(box, theme::kAccent, 1);
     float y = box.y + pad;
-    const Uint64 now = SDL_GetTicks();
     const int tps = std::max(1, ruleTicksPerSecond());
     ui.text(tr("Players"), box.x + pad, y, theme::kTitle, s + 1);
+    const double pace = ns.currentPaceFactor();
     const std::string info = trf("Input delay %u ticks (%u ms)%s", ns.inputDelay(), ns.inputDelay() * 1000u / unsigned(tps),
                                  st.adaptiveDelay ? (std::string(" - ") + tr("adaptive")).c_str() : "") +
-                             (std::abs(ns.paceFactor(now) - 1.0) > 0.005 ? "  " + trf("pace %d%%", int(std::lround(ns.paceFactor(now) * 100))) : std::string());
+                             (std::abs(pace - 1.0) > 0.005 ? "  " + trf("pace %d%%", int(std::lround(pace * 100))) : std::string());
     ui.text(ui.ellipsize(info, w * 0.6f, s), box.x + w - pad, y + 2 * s, theme::kDim, s, Align::Right);
     y += lineH + 4 * s;
     const auto [from, to] = ns.lastDelayRiseLink();

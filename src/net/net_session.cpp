@@ -795,8 +795,10 @@ void NetSession::evaluateDelay(std::uint64_t now) {
 double NetSession::paceFactor(std::uint64_t now) const {
     if (state_ != State::Running || paused_) {
         paceSmooth_ = 1.0;
+        lastPaceMs_ = now;
         return 1.0;
     }
+    if (lastPaceMs_ != 0 && now <= lastPaceMs_) return paceSmooth_;
     double slowest = 1e18;
     const double perMs = std::max<std::uint32_t>(1, cfg_.ticksPerSecond) / 1000.0;
     for (const LinkState& l : links_) {
@@ -804,7 +806,10 @@ double NetSession::paceFactor(std::uint64_t now) const {
         const double est = l.theirTick + (double(now - l.theirTickAt) + std::max(0.0, l.srtt) * 0.5) * perMs;
         slowest = std::min(slowest, est);
     }
-    if (slowest > 1e17) return 1.0;
+    if (slowest > 1e17) {
+        lastPaceMs_ = now;
+        return 1.0;
+    }
     const double lead = double(executedTick_) - slowest;  // ticks ahead of the slowest peer
     double target = 1.0;
     if (lead > 1.0) target = std::max(0.85, 1.0 - 0.04 * (lead - 1.0));
@@ -819,8 +824,12 @@ double NetSession::paceFactor(std::uint64_t now) const {
         buffered = std::min(buffered, double(have_[sp]) - double(executedTick_));
     }
     if (buffered < 1e8 && buffered < 2.0) target = std::min(target, 0.6 + 0.2 * std::clamp(buffered, 0.0, 2.0));
-    // Ease towards the target (no steps), quicker down than up.
-    const double k = target < paceSmooth_ ? 0.25 : 0.08;
+    // Ease towards the target (no steps), quicker down than up, normalized to 60 Hz (16.6667 ms) so
+    // convergence speed is independent of render FPS.
+    const double dtMs = lastPaceMs_ == 0 ? 16.6667 : std::clamp<double>(double(now - lastPaceMs_), 1.0, 100.0);
+    lastPaceMs_ = now;
+    const double baseK = target < paceSmooth_ ? 0.25 : 0.08;
+    const double k = 1.0 - std::pow(1.0 - baseK, dtMs / 16.6667);
     paceSmooth_ += (target - paceSmooth_) * k;
     return paceSmooth_;
 }
