@@ -2939,10 +2939,31 @@ void Session::classicMapClick(float mx, float my) {
         return;
     }
     int bs = -1, bi = -1;
-    if (world.buildingAt(tx, ty, bs, bi)) {  // (a building on the tile: only it counts, as in 0x4433a0)
+    if (const game::Building* b = world.buildingAt(tx, ty, bs, bi)) {  // (a building on the tile: only it counts, as in 0x4433a0)
         if (bs != side) return;
-        if (cursorMode_ == 2) world.orderRepairBuilding(side, bi);
-        else world.orderSellBuilding(side, bi);
+        if (cursorMode_ == 2) {
+            world.orderRepairBuilding(side, bi);
+        } else {
+            if (!classicUi() &&
+                !(b->flags & (game::building_flags::kBuildup | game::building_flags::kSelling | game::building_flags::kSold))) {
+                const auto& T = world.rules().templates->bin;
+                std::uint32_t v = world.buildingCost(b->type, 0, bs);
+                if (T.buildings[b->type].specialBehavior == game::building_behaviour::kRefinery) {
+                    const int harvType = T.groupIds[game::group_ids::kHarvester];
+                    const std::uint32_t hc = world.unitCost(harvType, bs);
+                    v = v > hc ? v - hc : 0;
+                }
+                const int refund = int(v >> 1);
+                if (refund > 0) {
+                    const auto& bt = T.buildings[b->type];
+                    const float cx = b->tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
+                    const float cy = b->tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
+                    if (sellPopups_.size() >= 8) sellPopups_.erase(sellPopups_.begin());
+                    sellPopups_.push_back({cx, cy, refund, SDL_GetTicks()});
+                }
+            }
+            world.orderSellBuilding(side, bi);
+        }
         return;
     }
     if (cursorMode_ == 2) {  // own damaged vehicle with a repair pad: GenerateRepairSingleUnitOrder (nearest pad / carryall)
@@ -5133,6 +5154,18 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                         render::Colour{150, 255, 130, 245});
             skin_->fill({std::round(sx - th * 0.5f), std::round(sy - arm), std::round(th), std::round(2 * arm)},
                         render::Colour{150, 255, 130, 245});
+            // Rising green repair '+' sparks drifting above the repairing structure.
+            const Uint64 rNow = SDL_GetTicks();
+            for (int sp = 0; sp < 3; ++sp) {
+                const float ph = std::fmod(float(rNow) * 0.00095f + float(sp) * 0.333f + float(i) * 0.17f, 1.0f);
+                const float ox = std::sin(ph * 6.2831853f + float(sp) * 2.1f) * skin_->px(10.0f) + float(sp - 1) * skin_->px(5.0f);
+                const float oy = -skin_->px(6.0f + 16.0f * ph);
+                const Uint8 sa = Uint8(std::clamp(int(std::sin(ph * 3.14159265f) * 230.0f), 0, 230));
+                const float saArm = skin_->px(2.4f);
+                const float px = std::round(sx + ox), py = std::round(sy + oy);
+                skin_->fill({px - saArm, py, std::round(2.0f * saArm), 1.0f}, render::Colour{140, 255, 135, sa});
+                skin_->fill({px, py - saArm, 1.0f, std::round(2.0f * saArm)}, render::Colour{140, 255, 135, sa});
+            }
         } else if (lowPower && bt.actLikeTurret && bt.requireEnoughPower) {
             const float ts = skin_->ts() * 0.95f;
             const char* mark = "!";
@@ -5215,6 +5248,35 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                 skin_->fill({bar.x, bar.y, std::round(bar.w * std::clamp(prog, 0.0f, 1.0f)), bar.h},
                             render::Colour{ac.r, ac.g, ac.b, 235});
             }
+        }
+    }
+
+    // Floating amber +$... refund popups rising from sold buildings.
+    if (!sellPopups_.empty()) {
+        const Uint64 sNow = SDL_GetTicks();
+        constexpr Uint64 kSellLife = 1150;
+        sellPopups_.erase(
+            std::remove_if(sellPopups_.begin(), sellPopups_.end(),
+                           [sNow](const SellPopup& p) { return sNow < p.sinceMs || sNow - p.sinceMs >= kSellLife; }),
+            sellPopups_.end());
+        for (const auto& sp : sellPopups_) {
+            float sx = 0.0f, sy = 0.0f;
+            if (!projectWorld(sp.wx, sp.wy, sx, sy)) continue;
+            const float u = float(sNow - sp.sinceMs) / float(kSellLife);
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            const float fade = u < 0.15f ? (u / 0.15f) : (1.0f - (u - 0.15f) / 0.85f);
+            const float pop = u < 0.2f ? std::sin((u / 0.2f) * 3.14159265f) : 0.0f;
+            const Uint8 a = Uint8(std::clamp(int(fade * 255.0f), 0, 255));
+            const std::string txt = "+$" + std::to_string(sp.refund);
+            const float ts = skin_->ts() * (1.05f + 0.15f * pop);
+            const float tw = skin_->textW(txt, ts, true), th = skin_->textH(ts);
+            const float pad = skin_->px(4.0f);
+            const float py = sy - skin_->px(10.0f + 26.0f * ease);
+            const SDL_FRect box{std::round(sx - tw * 0.5f - pad), std::round(py - th * 0.5f - pad * 0.5f),
+                                std::round(tw + 2.0f * pad), std::round(th + pad)};
+            skin_->fill(box, render::Colour{24, 18, 10, Uint8(std::clamp(int(fade * 210.0f), 0, 210))});
+            skin_->outline(box, render::Colour{255, 200, 82, a}, std::max(1.0f, skin_->px(1.0f)));
+            skin_->label(txt, box.x + pad, box.y + pad * 0.5f, render::Colour{155, 250, 130, a}, ts, true);
         }
     }
 

@@ -756,6 +756,12 @@ private:
     } unitLocator_;
     Uint64 tacticalToggleMs_ = 0;
     bool tacticalWasPaused_ = false;
+    struct SellPopup {
+        float wx = 0.0f, wy = 0.0f;
+        int refund = 0;
+        Uint64 sinceMs = 0;
+    };
+    std::vector<SellPopup> sellPopups_;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};
