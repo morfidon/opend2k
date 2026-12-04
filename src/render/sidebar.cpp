@@ -505,7 +505,36 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         game::QueueState q;
         if (uq.active && uq.type == it.type) q = uq;
         drawSlotIcon(rc, it.iconFrame, uq.active && uq.type != it.type, q, house, bz);
-        cornerText(trf("LV %d>%d", it.level, it.level + 1), false, false, Colour{200, 255, 180, 255});
+        const std::string lvStr = trf("LV %d>%d", it.level, it.level + 1);
+        const bool researching = q.active && !q.onHold;
+        const float lvPulse = researching ? (0.5f + 0.5f * std::sin(float(now) * 0.01f)) : 0.0f;
+        const Colour lvCol = researching
+            ? Colour{Uint8(215 + 40 * lvPulse), Uint8(245 + 10 * lvPulse), Uint8(140 + 40 * lvPulse), 255}
+            : Colour{200, 255, 180, 255};
+        cornerText(lvStr, false, false, lvCol);
+        if (researching) {
+            // Subtle golden pulsing rim and a rightward-gliding progress chevron beside "LV X>Y".
+            skin_.outline(rc, Colour{255, 224, 110, Uint8(std::clamp(int(95.0f + 125.0f * lvPulse), 0, 220))},
+                          std::max(1.0f, skin_.px(1.2f)));
+            const float lvW = skin_.textW(lvStr, ts, true);
+            const float lvH = skin_.textH(ts);
+            const float phase = std::fmod(float(now) * 0.0022f, 1.0f);
+            const float ax = ir.x + skin_.px(4.5f) + lvW + phase * skin_.px(3.0f);
+            const float ay = ir.y + skin_.px(1.0f) + lvH * 0.5f;
+            const float tri = skin_.px(2.4f);
+            const float ca = std::sin(phase * 3.14159265f);
+            if (ax + tri < ir.x + ir.w - skin_.px(2.0f) && ca > 0.05f) {
+                const SDL_FColor tc{1.0f, 0.88f, 0.42f, ca * 0.95f};
+                SDL_Vertex tv[3] = {
+                    {{ax - tri * 0.6f, ay - tri}, tc, {0, 0}},
+                    {{ax + tri, ay}, tc, {0, 0}},
+                    {{ax - tri * 0.6f, ay + tri}, tc, {0, 0}},
+                };
+                constexpr int tidx[3] = {0, 1, 2};
+                SDL_SetRenderDrawBlendMode(skin_.renderer(), SDL_BLENDMODE_BLEND);
+                SDL_RenderGeometry(skin_.renderer(), nullptr, tv, 3, tidx, 3);
+            }
+        }
         cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
         if (!(uq.active && uq.type != it.type)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
         if (q.onHold) drawReadyText(rc, tr("HOLD"));
