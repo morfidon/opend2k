@@ -661,9 +661,9 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         case Item::Cancel: lines = {{tr("Cancel"), gold}, {trf("Refund reserved units: $%d", w.starportOrderValue(side)), hint}}; break;
         case Item::Upgrade: {
             const game::QueueState uq = w.upgradeQueue(side);
-            const std::string name = buildingName(w, it.type);
-            lines.push_back({trf("Upgrade %s", name.c_str()), gold});
-            lines.push_back({trf("Level %d to %d", it.level, it.level + 1) + "   $" + std::to_string(it.cost), gold});
+            // The tile already shows both levels and the price. Leave it visible.
+            maxX = std::min(maxX, it.rc.x);
+            lines.push_back({buildingName(w, it.type), gold});
             const auto unlocks = w.upgradeUnlocks(side, it.group);
             if (unlocks.buildings.empty() && unlocks.units.empty()) {
                 lines.push_back({tr("No new production options right now"), hint});
