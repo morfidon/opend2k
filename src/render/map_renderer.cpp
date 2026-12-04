@@ -2602,9 +2602,12 @@ void MapRenderer::drawSelection(const game::World& w, const game::Unit& unit, co
     const auto& t = templates_.bin.units[unit.type];
     const float frac = t.hitPoints ? std::clamp(float(unit.health) / float(t.hitPoints), 0.f, 1.f) : 1.f;
     const bool crit = unit.side == playerSide && frac > 0.f && frac <= 0.25f;
+    const float snapFlash = 1.0f - snapT;
     if (crit) {
         const float p = 0.5f + 0.5f * std::sin(float(nowMs) * 0.014f);
         SDL_SetRenderDrawColor(r_, 255, Uint8(120 + 115 * p), Uint8(105 + 115 * p), 240);
+    } else if (snapFlash > 0.01f) {
+        SDL_SetRenderDrawColor(r_, 255, 255, Uint8(255 - 75 * snapFlash), Uint8(std::min(255, int(230 + 25 * snapFlash))));
     } else {
         SDL_SetRenderDrawColor(r_, 255, 255, 255, 230);
     }

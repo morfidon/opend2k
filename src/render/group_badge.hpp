@@ -30,6 +30,12 @@ inline void drawGroupBadge(SDL_Renderer* r, TtfFont* font, int group, float righ
     SDL_SetRenderDrawColor(r, 255, Uint8(std::min(255, int(255 - 18 * f))), Uint8(std::min(255, int(255 - 85 * f))),
                            Uint8(std::min(255, int(90 + 165 * f))));
     SDL_RenderRect(r, &box);
+    if (f > 0.01f) {
+        const float expand = (1.0f - f) * 5.0f * z;
+        const SDL_FRect halo{box.x - expand, box.y - expand, box.w + 2.0f * expand, box.h + 2.0f * expand};
+        SDL_SetRenderDrawColor(r, 255, 224, 120, Uint8(std::clamp(int(f * 230.0f), 0, 230)));
+        SDL_RenderRect(r, &halo);
+    }
     font->draw(digit, std::round(box.x + (w - tw) / 2), box.y + std::round((h - font->lineHeight(px)) / 2), px,
                f > 0.0f ? Colour{255, 250, 220, 255} : Colour{255, 236, 170, 255});
 }

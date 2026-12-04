@@ -6301,13 +6301,15 @@ void Session::renderFrame(Ui& ui) {
         // Live preview highlight on own units inside the drag box before mouse release (Enhanced / 3D).
         // Matches originalBoxSelect's eligibility and hit-test rules (DrawnScope, 0x140/LeavingBuilding,
         // unitInScreenBox in 3D, ground (posX, posY) in 2D).
+        int boxedCount = 0;
         if (!classic && playerSide_ >= 0 && playerSide_ < int(world.sides().size())) {
             const DrawnScope drawn(*this);
             const auto& me = world.sides()[std::size_t(playerSide_)];
             const int wx0 = int(cam_.x + box.x / cam_.zoom), wx1 = int(cam_.x + (box.x + box.w) / cam_.zoom);
             const int wy0 = int(cam_.y + box.y / cam_.zoom), wy1 = int(cam_.y + (box.y + box.h) / cam_.zoom);
             SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(r_, 140, 255, 165, 210);
+            const float prePulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.014f);
+            SDL_SetRenderDrawColor(r_, 145, 255, 165, Uint8(175 + 75 * prePulse));
             // (originalBoxSelect's box test, without its selected-unit check: the screen point when in the box)
             auto boxed = [&](const game::Unit& u, float& sx, float& sy) {
                 if (!u.alive || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded)) return false;
@@ -6332,9 +6334,11 @@ void Session::renderFrame(Ui& ui) {
             for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
                 const auto& u = me.units[std::size_t(i)];
                 float sx = 0, sy = 0;
-                if (u.selected || !boxed(u, sx, sy) || (skipHarvesters && boxSkipsHarvester(u))) continue;
+                if (!boxed(u, sx, sy) || (skipHarvesters && boxSkipsHarvester(u))) continue;
+                ++boxedCount;
+                if (u.selected) continue;
                 const auto& ut = data_->templates.bin.units[u.type];
-                const float r = (ut.isInfantry ? 9.0f : 14.0f) * (view3d() ? 1.0f : cam_.zoom);
+                const float r = (ut.isInfantry ? 9.0f : 14.0f) * (view3d() ? 1.0f : cam_.zoom) * (1.0f + 0.08f * prePulse);
                 const float len = std::clamp(r * 0.45f, 3.0f, 8.0f);
                 const float xs[2] = {sx - r, sx + r}, ys[2] = {sy - r, sy + r};
                 for (float x : xs)
@@ -6345,10 +6349,26 @@ void Session::renderFrame(Ui& ui) {
                     }
             }
         }
-        SDL_SetRenderDrawColor(r_, 255, 255, 255, 40);
+        const render::Colour boxTint = (!classic && skin_) ? skin_->accent() : render::Colour{255, 255, 255, 255};
+        SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r_, boxTint.r, boxTint.g, boxTint.b, classic ? 40 : 32);
         SDL_RenderFillRect(r_, &box);
-        SDL_SetRenderDrawColor(r_, 255, 255, 255, 220);
+        SDL_SetRenderDrawColor(r_, classic ? 255 : Uint8((int(boxTint.r) + 255) / 2),
+                               classic ? 255 : Uint8((int(boxTint.g) + 255) / 2),
+                               classic ? 255 : Uint8((int(boxTint.b) + 255) / 2), 225);
         SDL_RenderRect(r_, &box);
+        if (!classic && skin_ && boxedCount > 0) {
+            const std::string cnt = std::to_string(boxedCount);
+            const float ts = skin_->ts() * 0.9f;
+            const float tw = skin_->textW(cnt, ts, true), th = skin_->textH(ts);
+            const float pw = std::round(tw + skin_->px(8.0f)), ph = std::round(th + skin_->px(2.0f));
+            const float bx = std::clamp(mouseX_ + skin_->px(8.0f), 2.0f, std::max(2.0f, float(viewW_) - pw - 2.0f));
+            const float by = std::clamp(mouseY_ + skin_->px(8.0f), 2.0f, std::max(2.0f, float(viewH_) - ph - 2.0f));
+            const SDL_FRect badge{std::round(bx), std::round(by), pw, ph};
+            skin_->fill(badge, render::Colour{18, 15, 11, 215});
+            skin_->outline(badge, render::Colour{boxTint.r, boxTint.g, boxTint.b, 235}, std::max(1.0f, skin_->px(1.0f)));
+            skin_->label(cnt, badge.x + (badge.w - tw) * 0.5f, badge.y + (badge.h - th) * 0.5f, render::UiSkin::kGold, ts, true);
+        }
     }
     if (peek) drawClassicPeekLabel();
     // Overlays: mission messages (top-left), mission timer (top centre), game end banner.
