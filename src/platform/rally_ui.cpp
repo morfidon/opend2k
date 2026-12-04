@@ -1,11 +1,21 @@
 #include "platform/rally_ui.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 
 namespace d2k::platform {
 
 namespace {
+
+struct RallyStampState {
+    int side = -1;
+    int bi = -1;
+    int tx = -1;
+    int ty = -1;
+    Uint64 sinceMs = 0;
+};
+RallyStampState gRallyStamp{};
 
 SDL_FPoint factoryCentre(const game::World& w, const game::Building& b) {
     const auto& t = w.rules().templates->bin.buildings[b.type];
@@ -38,8 +48,13 @@ bool rallyClick(game::World& w, int side, int wx, int wy) {
     const int bi = selectedRallyFactory(w, side);
     if (bi < 0) return false;
     const game::Building& b = w.sides()[static_cast<std::size_t>(side)].buildings[bi];
-    if (onFactory(w, b, wx, wy)) w.orderClearRallyPoint(side, bi);
-    else if (w.inBounds(wx >> 5, wy >> 5)) w.orderSetRallyPoint(side, bi, wx >> 5, wy >> 5);
+    if (onFactory(w, b, wx, wy)) {
+        w.orderClearRallyPoint(side, bi);
+        gRallyStamp = {};
+    } else if (w.inBounds(wx >> 5, wy >> 5)) {
+        w.orderSetRallyPoint(side, bi, wx >> 5, wy >> 5);
+        gRallyStamp = {side, bi, wx >> 5, wy >> 5, SDL_GetTicks()};
+    }
     return true;
 }
 
@@ -97,21 +112,62 @@ void drawRallyPoint(SDL_Renderer* r, const game::World& w, int side,
                 SDL_SetRenderDrawColor(r, 255, 226, 150, 220);
                 SDL_RenderLine(r, s0.x, s0.y, s1.x, s1.y);
             }
+            // Marching directional chevrons along the rally line.
+            const float chevPeriod = 34.0f * k;
+            const float chevPhase = std::fmod(float(nowMs) * 0.055f * k, chevPeriod);
+            const float chevBase = chevPhase + std::floor((visStart - chevPhase) / chevPeriod) * chevPeriod;
+            const int maxChevs = std::min(256, int(std::ceil((visEnd - chevBase) / chevPeriod)) + 1);
+            const float px = -uy, py = ux;
+            const float arm = 4.5f * k, spread = 3.2f * k;
+            SDL_SetRenderDrawColor(r, 255, 240, 185, 235);
+            for (int cStep = 0; cStep < maxChevs; ++cStep) {
+                const float d = chevBase + float(cStep) * chevPeriod;
+                if (d < std::max(visStart, 10.0f * k) || d > std::min(visEnd, len - 10.0f * k)) continue;
+                const float cx = a.x + ux * d, cy = a.y + uy * d;
+                SDL_RenderLine(r, cx, cy, cx - ux * arm + px * spread, cy - uy * arm + py * spread);
+                SDL_RenderLine(r, cx, cy, cx - ux * arm - px * spread, cy - uy * arm - py * spread);
+            }
+        }
+    }
+    // Track rally changes (including multiplayer / hotkey updates) to trigger drop-in bounce & ground ripple.
+    if (gRallyStamp.side != side || gRallyStamp.bi != bi || gRallyStamp.tx != tx || gRallyStamp.ty != ty) {
+        if (gRallyStamp.side == side && gRallyStamp.bi == bi) gRallyStamp = {side, bi, tx, ty, nowMs};
+        else gRallyStamp = {side, bi, tx, ty, 0};
+    }
+    float dropY = 0.0f;
+    if (gRallyStamp.sinceMs > 0 && nowMs >= gRallyStamp.sinceMs) {
+        const float age = float(nowMs - gRallyStamp.sinceMs);
+        if (age < 280.0f) {
+            const float u = age / 280.0f;
+            dropY = -std::abs(std::cos(u * 4.712389f)) * (1.0f - u) * 14.0f * k;
+        }
+        if (age < 420.0f) {
+            const float u = age / 420.0f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            const float rx = (6.0f + 16.0f * ease) * k, ry = (2.5f + 6.5f * ease) * k;
+            SDL_FPoint ripple[25];
+            for (int i = 0; i <= 24; ++i) {
+                const float ang = float(i) * 6.2831853f / 24.0f;
+                ripple[i] = {p.x + rx * std::cos(ang), p.y + ry * std::sin(ang)};
+            }
+            SDL_SetRenderDrawColor(r, 255, 232, 155, Uint8(std::clamp(int((1.0f - u) * 230.0f), 0, 230)));
+            SDL_RenderLines(r, ripple, 25);
         }
     }
     // Flag: pole with a wind-animated pennant, on a gently pulsing ground ring.
     const float wave = std::sin(float(nowMs) * 0.008f) * 2.2f * k;
     const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.006f);
+    const float fy = p.y + dropY;
     SDL_SetRenderDrawColor(r, 0, 0, 0, 160);
-    SDL_FRect pole{p.x - 1 * k + 1, p.y - 20 * k + 1, 2 * k, 20 * k};
+    SDL_FRect pole{p.x - 1 * k + 1, fy - 20 * k + 1, 2 * k, 20 * k};
     SDL_RenderFillRect(r, &pole);
     SDL_SetRenderDrawColor(r, 230, 220, 200, 255);
-    pole = {p.x - 1 * k, p.y - 20 * k, 2 * k, 20 * k};
+    pole = {p.x - 1 * k, fy - 20 * k, 2 * k, 20 * k};
     SDL_RenderFillRect(r, &pole);
     const SDL_FColor fc{0.94f, 0.66f, 0.2f, 1};
-    const SDL_Vertex v[3] = {{{p.x + 1 * k, p.y - 20 * k}, fc, {0, 0}},
-                             {{p.x + 13 * k + wave * 0.35f, p.y - 15 * k + wave}, fc, {0, 0}},
-                             {{p.x + 1 * k, p.y - 10 * k}, fc, {0, 0}}};
+    const SDL_Vertex v[3] = {{{p.x + 1 * k, fy - 20 * k}, fc, {0, 0}},
+                             {{p.x + 13 * k + wave * 0.35f, fy - 15 * k + wave}, fc, {0, 0}},
+                             {{p.x + 1 * k, fy - 10 * k}, fc, {0, 0}}};
     SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
     const float rw = (6.0f + 1.5f * pulse) * k, rh = (2.0f + 0.5f * pulse) * k;
     SDL_SetRenderDrawColor(r, 255, 226, 150, Uint8(165 + 75 * pulse));
