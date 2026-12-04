@@ -7356,6 +7356,121 @@ void testModernDockPocket() {
     CHECK(aField && bDocked);
 }
 
+void testModernParkedConvoy() {
+    Fixture fx;
+    for (bool stopAtBay : {false, true}) {
+        auto w = fx.world(24, 12);
+        w->setModernMovement(true);
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 24; ++x)
+                if (y != 6 && !(x == 10 && y == 5)) w->cell(x, y).flags |= cell_flags::kBuilding;
+        const int guard = w->addUnit(0, kTrike, 10, 6, 10, 6);
+        Unit& car = w->sides()[0].units[guard];
+        car.selected = true;
+        CHECK(w->orderGuardSelected(0));
+        int tanks[3];
+        for (int i = 0; i < 3; ++i) {
+            tanks[i] = w->addUnit(0, kTank, 8 - 2 * i, 6, 8 - 2 * i, 6);
+            w->orderMove(0, tanks[i], 20 - 2 * i, 6);
+        }
+        bool usedBay = false, returnedEarly = false;
+        std::unique_ptr<World> resumed;
+        for (int tick = 0; tick < 1400; ++tick) {
+            w->tick();
+            if (resumed) resumed->tick();
+            if (!usedBay && car.blockFromY == 5 && car.mm.speed == 0) {
+                usedBay = true;
+                if (stopAtBay) w->orderStop(0, guard);
+                else {
+                    resumed = fx.world(24, 12);
+                    loadWorldState(*resumed, saveWorldState(*w));
+                }
+            }
+            if (usedBay && car.blockFromY == 6 && w->sides()[0].units[tanks[2]].blockFromX <= 10)
+                returnedEarly = true;
+        }
+        CHECK(usedBay && !returnedEarly);
+        for (int i = 0; i < 3; ++i) CHECK(w->sides()[0].units[tanks[i]].blockFromX == 20 - 2 * i);
+        CHECK(car.blockFromX == 10 && car.blockFromY == (stopAtBay ? 5 : 6));
+        if (!stopAtBay) CHECK(car.state == UnitState::Guarding);
+        if (resumed) CHECK(worldSyncHash(*resumed) == worldSyncHash(*w));
+    }
+
+    // Regression: if the original post becomes permanently blocked (by a building or another
+    // parked unit), the vehicle must give up returning and restore Guarding at the bay instead of
+    // staying stuck in Moving forever.
+    for (bool blockWithBuilding : {true, false}) {
+        auto w = fx.world(24, 12);
+        w->setModernMovement(true);
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 24; ++x)
+                if (y != 6 && !(x == 10 && y == 5)) w->cell(x, y).flags |= cell_flags::kBuilding;
+        const int guard = w->addUnit(0, kTrike, 10, 6, 10, 6);
+        Unit& car = w->sides()[0].units[guard];
+        car.selected = true;
+        CHECK(w->orderGuardSelected(0));
+        const int tank = w->addUnit(0, kTank, 8, 6, 8, 6);
+        w->orderMove(0, tank, 20, 6);
+        bool blockedPost = false;
+        int settleTick = -1;
+        for (int tick = 0; tick < 800; ++tick) {
+            w->tick();
+            if (!blockedPost && car.blockFromY == 5 && car.mm.speed == 0 &&
+                w->sides()[0].units[tank].blockFromX >= 14) {
+                blockedPost = true;
+                if (blockWithBuilding) {
+                    w->cell(10, 6).flags |= cell_flags::kBuilding;
+                } else {
+                    w->addUnit(0, kTrike, 10, 6, 10, 6);
+                }
+            }
+            if (blockedPost && settleTick < 0 && car.state == UnitState::Guarding) settleTick = tick;
+        }
+        CHECK(blockedPost);
+        CHECK(settleTick >= 0);
+        CHECK(car.state == UnitState::Guarding);
+        CHECK(!(car.mm.flags & ModernMotion::kReturnToPost));
+        CHECK(car.blockFromX == 10 && car.blockFromY == 5);
+        CHECK(car.rememberX == 10 && car.rememberY == 5);
+    }
+
+    // Regression: while waiting in the bay with the post occupied, the vehicle still auto-targets
+    // enemies that enter range (mm.stall remains non-zero).
+    {
+        auto w = fx.world(24, 12);
+        w->setModernMovement(true);
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 24; ++x)
+                if (y != 6 && !(x == 10 && y == 5) && !(x == 10 && y == 3))
+                    w->cell(x, y).flags |= cell_flags::kBuilding;
+        const int guard = w->addUnit(0, kTrike, 10, 6, 10, 6);
+        Unit& car = w->sides()[0].units[guard];
+        car.selected = true;
+        CHECK(w->orderGuardSelected(0));
+        const int tank = w->addUnit(0, kTank, 8, 6, 8, 6);
+        w->orderMove(0, tank, 20, 6);
+        bool spawnedEnemy = false, firedAtEnemy = false;
+        int enemyIdx = -1;
+        std::int32_t enemyStartHp = 0;
+        for (int tick = 0; tick < 500; ++tick) {
+            w->tick();
+            if (!spawnedEnemy && car.blockFromY == 5 && car.mm.speed == 0 &&
+                w->sides()[0].units[tank].blockFromX >= 12) {
+                spawnedEnemy = true;
+                w->addUnit(0, kTrike, 10, 6, 10, 6);  // keep post occupied
+                enemyIdx = w->addUnit(1, kTrike, 10, 3, 10, 3);  // enemy within weapon range
+                enemyStartHp = w->sides()[1].units[enemyIdx].health;
+            }
+            if (spawnedEnemy &&
+                (car.enemyIndex == enemyIdx || w->sides()[1].units[enemyIdx].health < enemyStartHp)) {
+                firedAtEnemy = true;
+                break;
+            }
+        }
+        CHECK(spawnedEnemy && firedAtEnemy);
+    }
+}
+
 // Owner report 2026-11-25 (item 4): "units walking through a base keep going towards the unit in
 // their way instead of trying another path". A line of busy tanks (firing at a tile, so nobody asks
 // them to move) across the way with a gap 5 tiles off the straight line: the tank should plan through
@@ -12674,6 +12789,7 @@ int main() {
         testPlacementExitPreview();
         testModernSingleVehicleLeavesDock();
         testModernDockPocket();
+        testModernParkedConvoy();
         testModernRoundStandingUnits();
         testModernGroupAttack();
         testModernAttackWhileMoving();
@@ -12703,6 +12819,7 @@ int main() {
     testPlacementExitPreview();
     testModernSingleVehicleLeavesDock();
     testModernDockPocket();
+    testModernParkedConvoy();
     testModernRoundStandingUnits();
     testModernGroupAttack();
     testModernAttackWhileMoving();

@@ -890,6 +890,11 @@ bool World::unitAdjustState(Unit& u, UnitState ns) {
     if (s != 10) u.routeMode = 0;
     u.routeRetryDelay = 0;
     const int cur = static_cast<int>(u.state);
+    if (u.mm.flags & ModernMotion::kReturnToPost) {
+        u.mm.flags &= ~ModernMotion::kReturnToPost;
+        u.mm.goalTileX = -1;
+        u.mm.stall = 0;
+    }
     if (cur == s) return true;
     if (cur == 17) return false;
     if ((cur == 31 || cur == 23 || cur == 30) && s != 17) return false;
@@ -1049,6 +1054,37 @@ bool World::updateUnit(Unit& u) {
             if (!deathHandFlight(u)) unitAdjustState(u, UnitState::Dead);
         } else if (!(u.flags & kFlying)) {
             if (moveUnit(u)) break;
+            if ((u.mm.flags & ModernMotion::kReturnToPost) &&
+                (u.blockFromX != u.rememberX || u.blockFromY != u.rememberY)) {
+                // Pack total wait ticks (high 11 bits) and consecutive quiet ticks (low 5 bits)
+                // into mm.stall so it stays non-zero (enabling unitAutoTarget) and is save-synced.
+                constexpr std::uint16_t kQuietMask = 0x1Fu;
+                constexpr std::uint16_t kMaxWaitTicks = 300;
+                const bool postPassable = inBounds(u.rememberX, u.rememberY) &&
+                                          modernStaticPass(u.rememberX, u.rememberY, u);
+                const std::uint16_t waited = static_cast<std::uint16_t>((u.mm.stall >> 5) + 1);
+                const std::uint16_t quiet = modernPostClear(u)
+                                                ? static_cast<std::uint16_t>((u.mm.stall & kQuietMask) + 1)
+                                                : 0;
+                if (!postPassable || waited >= kMaxWaitTicks) {
+                    u.mm.flags &= ~ModernMotion::kReturnToPost;
+                    u.mm.stall = 0;
+                    if (u.oldState == UnitState::Guarding) {
+                        u.rememberX = u.blockFromX;
+                        u.rememberY = u.blockFromY;
+                    }
+                    // Fall through to restore oldState / Idle at the parking bay.
+                } else if (quiet >= 24) {
+                    u.mm.flags &= ~ModernMotion::kReturnToPost;
+                    u.mm.stall = 0;
+                    u.targetX = u.rememberX;
+                    u.targetY = u.rememberY;
+                    break;
+                } else {
+                    u.mm.stall = static_cast<std::uint16_t>((waited << 5) | (quiet & kQuietMask));
+                    break;
+                }
+            }
             // Arrived (re/notes/movement.md §1.4).
             const UnitState old = u.oldState;
             if (old != UnitState::None && old != UnitState::Moving && old != UnitState::AwaitingAirlift)

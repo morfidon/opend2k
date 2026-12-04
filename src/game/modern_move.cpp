@@ -649,6 +649,41 @@ bool World::modernPullOver(Unit& u, const Unit& v) {
     return true;
 }
 
+// Use the same off-lane search as a head-on meeting. Here the last corner is a
+// temporary destination, so other vehicles can see that the parking space is claimed.
+bool World::modernParkForPassage(Unit& parked, const Unit& passing) {
+    if (!isModernVehicle(parked) || !unitCanTakeOrders(&parked, false) ||
+        (passing.targetX == parked.blockFromX && passing.targetY == parked.blockFromY) ||
+        !modernPullOver(parked, passing)) return false;
+    const UnitState duty = parked.state;
+    unitAdjustState(parked, UnitState::Moving);
+    parked.oldState = duty;
+    if (duty != UnitState::Guarding) {
+        parked.rememberX = parked.blockFromX;
+        parked.rememberY = parked.blockFromY;
+    }
+    ModernMotion& m = parked.mm;
+    parked.targetX = m.goalTileX = m.wpX[m.wpCount - 1];
+    parked.targetY = m.goalTileY = m.wpY[m.wpCount - 1];
+    m.goalX = centreOf(parked.targetX);
+    m.goalY = centreOf(parked.targetY);
+    m.lastX = parked.posX;
+    m.lastY = parked.posY;
+    m.flags = ModernMotion::kReturnToPost;
+    return true;
+}
+
+bool World::modernPostClear(const Unit& parked) const {
+    const int x = parked.rememberX, y = parked.rememberY;
+    if (!inBounds(x, y) || !modernStaticPass(x, y, parked) || (cell(x, y).flags & kAnyUnit)) return false;
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const Unit* v = modernVehicleAt(x + dx, y + dy);
+            if (v && v != &parked && v->mm.speed > 0) return false;
+        }
+    return true;
+}
+
 // The vehicle's centre moved into cell (nx, ny): the original cell bookkeeping of MoveUnit's
 // reservation + halfway handover in one go (vehicle bit and owner on the new cell, the old
 // cell's owner back to its infantry), and the crate pickup of entering a cell.
@@ -1187,7 +1222,9 @@ bool World::moveUnitModern(Unit& u) {
                                           : ((m.stall > 6 && !(m.flags & ModernMotion::kAvoidUnits) &&
                                               (m.stall == 12 || m.stall % 40 == 0)) ||
                                              (m.stall >= 80 && m.stall % 40 == 0)))) {  // (still stuck after all)
-            askUnitsOnTileToMoveAway(u, blockX, blockY);
+            Unit* parked = v ? unit(v->side, v->index) : nullptr;
+            if (!parked || !modernParkForPassage(*parked, u))
+                askUnitsOnTileToMoveAway(u, blockX, blockY);
         }
         // Head-on with a friendly vehicle stopped by us (it faces us within 60 degrees and is stuck
         // too): a fixed tie-break instead of both re-planning round each other the same way. The

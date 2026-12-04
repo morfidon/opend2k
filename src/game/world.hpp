@@ -219,6 +219,7 @@ struct ModernMotion {
     static constexpr std::uint8_t kStopping = 1;    // braking to a stop wherever it is (target = own cell)
     static constexpr std::uint8_t kPartial = 2;     // the plan ends short of the goal (re-plan at its end)
     static constexpr std::uint8_t kAvoidUnits = 4;  // the plan routes round the vehicles that were in the way
+    static constexpr std::uint8_t kReturnToPost = 16;  // temporary parking target; rememberX/Y hold the post
     static constexpr std::uint8_t kYield = 8;       // pulling over for a vehicle met head-on: the plan (kPartial)
                                                     // ends on a free cell off its lane, waits there (stall
                                                     // counts the wait), then re-plans to the target
@@ -1628,6 +1629,8 @@ private:
     bool modernPickFreeGoal(Unit& u);
     bool modernCanYield(const Unit& u) const;
     bool modernPullOver(Unit& u, const Unit& v);
+    bool modernParkForPassage(Unit& parked, const Unit& passing);
+    bool modernPostClear(const Unit& parked) const;
     bool modernMovingVehicleNear(const Unit& u) const;
     void modernEnterCell(Unit& u, int nx, int ny);
     bool modernNearCellCentre(const Unit& u) const;  // not original: may ask for a carryall here
