@@ -1684,8 +1684,13 @@ int Session::sampleOf(const game::SoundEvent& ev) const {
 void Session::playSoundEvents(const game::World& world) {
     if (!radarOn()) radarAlarm_ = {};
     else for (const auto& event : world.soundEvents()) {
-        if (event.side == playerSide_ && event.house && event.spotX >= 0 && std::string_view(event.name) == "UNDERATTACK")
-            radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks()};
+        if (event.side == playerSide_ && event.house && event.spotX >= 0) {
+            const std::string_view name(event.name);
+            if (name == "UNDERATTACK")
+                radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Attack};
+            else if (name == "WORMSIGN")
+                radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Worm};
+        }
     }
     if (!out_->ok()) return;
     const game::SoundView view = soundView();
