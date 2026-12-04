@@ -42,6 +42,7 @@ private:
     SDL_Renderer* r_;
     SDL_Texture* lv_[kLevels] = {};
     SDL_Texture* tmp_[kLevels] = {};
+    SDL_Texture* hTmp_ = nullptr;  // separable horizontal downsample intermediate (lw_[0] x h_)
     SDL_Texture* white_ = nullptr;
     int lw_[kLevels] = {}, lh_[kLevels] = {};
     int w_ = 0, h_ = 0;

@@ -96,14 +96,16 @@ void SoftShroud::sync(const game::World& w) {
         lastTicks_ = w.gameTicks();
         snap = true;
     }
-    for (int y = 0; y < ch; ++y)
-        for (int x = 0; x < cw; ++x) bytes_[std::size_t(y) * std::size_t(cw) + std::size_t(x)] = w.cell(x, y).shroud;
-    collectSources(w);
     // Snap big or unnatural changes (see kStartTicks / kJumpTicks; ShroudField::kSnapCells).
     const std::uint32_t ticks = w.gameTicks();
     const bool fresh = snap;
     snap = snap || ticks < kStartTicks || ticks < lastTicks_ || ticks - lastTicks_ > kJumpTicks;
     const bool refreshFog = fresh || ticks != lastTicks_ || fogViewer_ != w.viewSide();
+    if (refreshFog) {
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) bytes_[std::size_t(y) * std::size_t(cw) + std::size_t(x)] = w.cell(x, y).shroud;
+    }
+    collectSources(w);
     lastTicks_ = ticks;
     const float dt = pendingDt_;
     pendingDt_ = 0;

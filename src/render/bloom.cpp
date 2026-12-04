@@ -48,6 +48,10 @@ void Bloom::release() {
         if (tmp_[i]) SDL_DestroyTexture(tmp_[i]);
         lv_[i] = tmp_[i] = nullptr;
     }
+    if (hTmp_) {
+        SDL_DestroyTexture(hTmp_);
+        hTmp_ = nullptr;
+    }
     w_ = h_ = 0;
 }
 
@@ -67,6 +71,9 @@ bool Bloom::ensure(int w, int h) {
     const int div = w * h > 3000000 ? 8 : 4;
     div_ = div;
     int lw = std::max(1, w / div), lh = std::max(1, h / div);
+    hTmp_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA64_FLOAT, SDL_TEXTUREACCESS_TARGET, lw, h);
+    if (!hTmp_) hTmp_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, lw, h);
+    if (hTmp_) SDL_SetTextureScaleMode(hTmp_, SDL_SCALEMODE_LINEAR);
     for (int i = 0; i < kLevels; ++i) {
         for (SDL_Texture** t : {&lv_[i], &tmp_[i]}) {
             *t = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA64_FLOAT, SDL_TEXTUREACCESS_TARGET, lw, lh);
@@ -142,30 +149,51 @@ SDL_Texture* Bloom::compute(SDL_Texture* scene, int srcW, int srcH, float thresh
         SDL_RenderTexture(r_, src, &s, &d);
         SDL_SetTextureColorModFloat(src, 1, 1, 1);
     };
-    // 1. Quarter size, minus the threshold. The copy is a tent filter twice a level-0 texel wide: div x div bilinear taps
-    // 2 scene texels apart (each averages 2 x 2), weighted (1, 3, 3, 1) / 8 per axis (div 4; div 8: 1, 3, .. 7, 7, .. 1).
-    // One tap read 4 of the div x div texels under a glow texel, so the glow of small bright texels (pale gravel, a
-    // headlight cone's edge) aliased in and out as the view moved by fractions of a pixel: the night's flicker while
-    // panning (owner 2026-11-26). A colour mod drawn on a linear target is taken as sRGB-coded: the weights are coded.
-    into(lv_[0]);
+    // 1. Quarter/eighth size, minus the threshold. The copy is a separable tent filter twice a level-0 texel wide:
+    // n horizontal taps into hTmp_ (lw_[0] x srcH), then n vertical taps into lv_[0] (lw_[0] x lh_[0]), reducing
+    // n*n full-resolution reads (16 at 1080p, 64 at 1440p/4K) to 2*n passes with the identical separable weights.
     SDL_SetTextureScaleMode(scene, SDL_SCALEMODE_LINEAR);
     SDL_SetTextureBlendMode(scene, addMode());
     {
         const int n = std::clamp(div_, 1, 8);
         const bool linearTarget = SDL_GetNumberProperty(SDL_GetTextureProperties(lv_[0]), SDL_PROP_TEXTURE_COLORSPACE_NUMBER,
                                                         SDL_COLORSPACE_SRGB) == SDL_COLORSPACE_SRGB_LINEAR;
+        auto encodeWeight = [&](float wgt) {
+            return linearTarget ? (wgt <= 0.0031308f ? wgt * 12.92f : 1.055f * std::pow(wgt, 1.0f / 2.4f) - 0.055f) : wgt;
+        };
         float axisW[8] = {}, sumW = 0;
         for (int i = 0; i < n; ++i) sumW += axisW[i] = float(n - std::abs(2 * i - n + 1));
         const SDL_FRect all{0, 0, float(lw_[0]), float(lh_[0])};
-        for (int j = 0; j < n; ++j)
+        if (hTmp_) {
+            into(hTmp_);
+            const SDL_FRect hDst{0, 0, float(lw_[0]), float(srcH)};
             for (int i = 0; i < n; ++i) {
-                float wgt = axisW[i] * axisW[j] / (sumW * sumW);
-                if (linearTarget) wgt = wgt <= 0.0031308f ? wgt * 12.92f : 1.055f * std::pow(wgt, 1.0f / 2.4f) - 0.055f;
+                const float wgt = encodeWeight(axisW[i] / sumW);
                 SDL_SetTextureColorModFloat(scene, wgt, wgt, wgt);
-                const SDL_FRect s{float(2 * i - n + 1), float(2 * j - n + 1), float(srcW), float(srcH)};
-                SDL_RenderTexture(r_, scene, &s, &all);
+                const SDL_FRect s{float(2 * i - n + 1), 0.0f, float(srcW), float(srcH)};
+                SDL_RenderTexture(r_, scene, &s, &hDst);
             }
-        SDL_SetTextureColorModFloat(scene, 1, 1, 1);
+            SDL_SetTextureColorModFloat(scene, 1, 1, 1);
+            into(lv_[0]);
+            SDL_SetTextureBlendMode(hTmp_, addMode());
+            for (int j = 0; j < n; ++j) {
+                const float wgt = encodeWeight(axisW[j] / sumW);
+                SDL_SetTextureColorModFloat(hTmp_, wgt, wgt, wgt);
+                const SDL_FRect s{0.0f, float(2 * j - n + 1), float(lw_[0]), float(srcH)};
+                SDL_RenderTexture(r_, hTmp_, &s, &all);
+            }
+            SDL_SetTextureColorModFloat(hTmp_, 1, 1, 1);
+        } else {
+            into(lv_[0]);
+            for (int j = 0; j < n; ++j)
+                for (int i = 0; i < n; ++i) {
+                    const float wgt = encodeWeight(axisW[i] * axisW[j] / (sumW * sumW));
+                    SDL_SetTextureColorModFloat(scene, wgt, wgt, wgt);
+                    const SDL_FRect s{float(2 * i - n + 1), float(2 * j - n + 1), float(srcW), float(srcH)};
+                    SDL_RenderTexture(r_, scene, &s, &all);
+                }
+            SDL_SetTextureColorModFloat(scene, 1, 1, 1);
+        }
     }
     SDL_SetTextureBlendMode(scene, sceneBlend);
     SDL_SetTextureScaleMode(scene, sceneScale);

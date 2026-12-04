@@ -37,7 +37,8 @@ void Minimap::rebuild(const game::World& w, int side, bool blank) {
         tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w_, h_);
         SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_NEAREST);
     }
-    std::vector<formats::Rgba> px(static_cast<std::size_t>(w_) * h_);
+    px_.resize(static_cast<std::size_t>(w_) * h_);
+    auto& px = px_;
     if (blank) {  // Minimap without radar: Navigate - nothing revealed (the PS1 radar area without a radar)
         std::fill(px.begin(), px.end(), 0xFF000000u);
         SDL_UpdateTexture(tex_, nullptr, px.data(), w_ * 4);

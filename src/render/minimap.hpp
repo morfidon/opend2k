@@ -47,6 +47,7 @@ private:
     std::vector<formats::Rgba> tileColour_;
     const formats::HouseColours& colours_;
     SDL_Texture* tex_ = nullptr;
+    std::vector<formats::Rgba> px_;
     int w_ = 0, h_ = 0;
     float dx_ = 0, dy_ = 0, scale_ = 1;  // last drawn placement
 };

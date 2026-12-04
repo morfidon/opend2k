@@ -4000,6 +4000,7 @@ void Session::stepSimulation(double dt) {
     // A network game paces itself: a little slower when this machine runs ahead of the slowest peer (no stop-and-go).
     // A replay runs at the viewer's speed.
     tickAccumulator_ += dt * ruleTicksPerSecond() * (ns ? ns->paceFactor(nowMs) : 1.0) * (replayPlayer_ ? replaySpeedFactor() : 1.0);
+    bool minimapDirty = false;
     for (int n = 0; tickAccumulator_ >= 1.0 && n < (replayPlayer_ ? 80 : 10); ++n) {
         if (replayPlayer_ && replayPlayer_->done(world)) {
             tickAccumulator_ = 0;
@@ -4063,10 +4064,7 @@ void Session::stepSimulation(double dt) {
                 world.tick();
             }
         }
-        if (world.gameTicks() % 10 == 0) {
-            render::FrameProbe::Scope ps("minimap");
-            minimap_->rebuild(world, playerSide_);
-        }
+        if (world.gameTicks() % 10 == 0) minimapDirty = true;
         for (const auto& m : world.messages()) {
             // A mission .ini [Text] entry replaces the string (show-message-event.c).
             const auto custom = g.missionText.find(m.textId);
@@ -4094,6 +4092,10 @@ void Session::stepSimulation(double dt) {
         }
         playSoundEvents(world);
         tickAccumulator_ -= 1.0;
+    }
+    if (minimapDirty) {
+        render::FrameProbe::Scope ps("minimap");
+        minimap_->rebuild(world, playerSide_);
     }
     if (ns) {
         ns->flush(nowMs);
