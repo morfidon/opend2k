@@ -347,6 +347,7 @@ private:
     void drawSuperweaponReticle(const render::Camera& cam);
     void drawOffscreenThreat(const render::Camera& cam);
     void drawStatusOverlays(const game::World& world, const render::Camera& cam);
+    void drawIdleHarvesterBadge(const game::World& world);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)
@@ -702,6 +703,8 @@ private:
     void toGameEvent(SDL_Event& e) const;       // the same for a mouse event's coordinates
     SDL_FRect minimapArea_{};
     SDL_FRect threatArrowRect_{};
+    SDL_FRect idleHarvRect_{};
+    int idleHarvCursor_ = -1;
     render::RadarAlarm radarAlarm_;
     // Mouse interaction state: left = select (click or box), right = order (click) or pan (drag).
     bool dragging_ = false, rightMoved_ = false, leftDown_ = false, minimapDrag_ = false;

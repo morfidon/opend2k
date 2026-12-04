@@ -2454,6 +2454,9 @@ bool Session::overUi(float x, float y) const {
     if (threatArrowRect_.w > 0 && x >= threatArrowRect_.x && y >= threatArrowRect_.y &&
         x < threatArrowRect_.x + threatArrowRect_.w && y < threatArrowRect_.y + threatArrowRect_.h)
         return true;
+    if (idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
+        x < idleHarvRect_.x + idleHarvRect_.w && y < idleHarvRect_.y + idleHarvRect_.h)
+        return true;
     if (phone_) {
         const SDL_FPoint p{x, y};
         return hud_->contains(x, y) || hud_->inDrawer(x, y) || SDL_PointInRectFloat(&p, &minimapArea_);
@@ -2814,6 +2817,28 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
+            if (button == SDL_BUTTON_LEFT && idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
+                x < idleHarvRect_.x + idleHarvRect_.w && y < idleHarvRect_.y + idleHarvRect_.h) {
+                auto& me = world.sides()[std::size_t(playerSide_)];
+                const auto& T = world.rules().templates->bin;
+                int first = -1, next = -1;
+                for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
+                    const auto& u = me.units[std::size_t(i)];
+                    if (!u.alive || u.state != game::UnitState::Idle || (u.flags & game::unit_flags::kExcluded)) continue;
+                    if (T.units[u.type].specialBehavior != game::behaviour::kHarvester) continue;
+                    if (first < 0) first = i;
+                    if (i > idleHarvCursor_ && next < 0) next = i;
+                }
+                const int pick = next >= 0 ? next : first;
+                if (pick >= 0) {
+                    idleHarvCursor_ = pick;
+                    deselectAll();
+                    me.units[std::size_t(pick)].selected = true;
+                    glideViewOn(float(game::fixToPixel(me.units[std::size_t(pick)].posX)),
+                                float(game::fixToPixel(me.units[std::size_t(pick)].posY)));
+                }
+                break;
+            }
             if (button == SDL_BUTTON_LEFT && threatArrowRect_.w > 0 && x >= threatArrowRect_.x && y >= threatArrowRect_.y &&
                 x < threatArrowRect_.x + threatArrowRect_.w && y < threatArrowRect_.y + threatArrowRect_.h) {
                 if (radarOn() && radarAlarm_.x >= 0) glideViewOn(float(radarAlarm_.x), float(radarAlarm_.y));
@@ -4545,6 +4570,35 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
     }
 }
 
+void Session::drawIdleHarvesterBadge(const game::World& world) {
+    idleHarvRect_ = {};
+    if (classicUi() || phone_ || replay_ || paused_ || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size()))
+        return;
+    const auto& me = world.sides()[std::size_t(playerSide_)];
+    const auto& T = world.rules().templates->bin;
+    int idleCount = 0;
+    for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
+        const auto& u = me.units[std::size_t(i)];
+        if (!u.alive || u.state != game::UnitState::Idle || (u.flags & game::unit_flags::kExcluded)) continue;
+        if (T.units[u.type].specialBehavior == game::behaviour::kHarvester) ++idleCount;
+    }
+    if (idleCount == 0) return;
+
+    const std::string label = "IDLE HARV: " + std::to_string(idleCount);
+    const float ts = skin_->ts() * 0.92f;
+    const float tw = skin_->textW(label, ts, true), th = skin_->textH(ts);
+    const float padX = skin_->px(6.0f);
+    const SDL_FRect rc{std::round(skin_->px(79.0f)), std::round(skin_->px(3.0f)), std::round(tw + 2 * padX),
+                       std::round(skin_->px(17.0f))};
+    idleHarvRect_ = rc;
+    const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
+    const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.008f);
+    skin_->fill(rc, hot ? render::Colour{64, 42, 16, 240} : render::Colour{34, 22, 12, 225});
+    skin_->outline(rc, render::Colour{255, 192, 72, Uint8(130 + 120 * pulse)}, std::max(1.0f, skin_->px(1.1f)));
+    skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f,
+                 hot ? render::Colour{255, 242, 195, 255} : render::UiSkin::kWarn, ts, true);
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -5418,6 +5472,7 @@ void Session::renderFrame(Ui& ui) {
     sidebar_->draw(SDL_FRect{float(viewW_), blockBottom, float(outW_ - viewW_), float(outH_) - blockBottom}, world, playerSide_,
                    mouseX_, mouseY_);
     drawControlGroups();
+    drawIdleHarvesterBadge(world);
     command_->drawTopBar(world, playerSide_, mouseX_, mouseY_);
     if (tacticalPaused_ && !paused_)  // below the classic view's caption
         drawTacticalPauseMark(viewW_ / 2.0f, command_->topBarH() + skin_->px(peek ? 26 : 8), skin_->ts());
