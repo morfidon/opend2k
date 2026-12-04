@@ -672,8 +672,6 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 lines.push_back({uq.onHold ? tr("Left: resume   Right: cancel") : tr("Right: hold"), hint});
             } else if (uq.active) {
                 lines.push_back({tr("Another upgrade is running"), hint});
-            } else {
-                lines.push_back({tr("Left: upgrade"), hint});
             }
             break;
         }
@@ -729,8 +727,8 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});
                 else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), hint});
                 else lines.push_back({trf("Building %d%%   Right: hold", int(q.fraction * 100)), hint});
-            } else {
-                lines.push_back({q.active ? tr("Construction yard is busy") : tr("Left: build"), hint});
+            } else if (q.active) {
+                lines.push_back({tr("Construction yard is busy"), hint});
             }
             break;
         }
@@ -747,12 +745,12 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
                 if (q.active) lines.push_back({q.onHold ? tr("On hold") : trf("Production: %d%%", int(q.fraction * 100)), good});
                 if (extendedQueue) {
                     const auto queue = w.autoQueueFor(side, it.type);
-                    lines.push_back({queue.infinite ? tr("Continuous production") : trf("Queued: %d", int(queue.count)), good});
+                    if (queue.infinite || queue.count) lines.push_back({queue.infinite ? tr("Continuous production") : trf("Queued: %d", int(queue.count)), good});
                     lines.push_back({tr("Left: +1   Shift + left: +10"), hint});
                     lines.push_back({queue.infinite ? tr("Right: cancel repeat") : tr("Right: repeat"), hint});
-                    lines.push_back({tr("Ctrl / Cmd + right: remove one"), hint});
+                    if (queue.count || queue.infinite) lines.push_back({tr("Ctrl / Cmd + right: remove one"), hint});
                 }
-                else lines.push_back({tr("Left: build   Right: hold / cancel"), hint});
+                else if (q.active && q.type == it.type) lines.push_back({q.onHold ? tr("Left: resume   Right: cancel") : tr("Right: hold"), hint});
             }
             break;
         }
