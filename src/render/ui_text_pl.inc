@@ -1145,3 +1145,4 @@
 {"preview: standard scene", "podgląd: scena standardowa"},
 {"This will block the exit", "Zablokujesz wyjazd"},
 {"Click to select only this type", "Kliknij, aby zaznaczyć tylko ten typ"},
+{"Last alarm key", "Klawisz alarmu"},

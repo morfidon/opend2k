@@ -467,6 +467,7 @@ void ClassicSidebar::drawRadar(const game::World& w, int side, float camX, float
     fill(x0, y1, x1 - x0 + 1, 1, green);
     fill(x0, y0, 1, y1 - y0 + 1, green);
     fill(x1, y0, 1, y1 - y0 + 1, green);
+    if (on) alarm.draw(r_, {float(rx + ox), float(ry + oy), float(mw), float(mh)}, mw, mh);
 }
 
 // FUN_00425860: the grey bar, then the bottom `percent` pixels (max 200) in red (< 51 %),

@@ -29,6 +29,7 @@ enum class KeyAction {
     Upgrades,
     Starport,
     SetPrimary,         // P   original: GenerateBuildingSetPrimaryOrder (selected buildings)
+    LastAlarm,
     CentreBase,         // H   original: centre on the base (primary construction yard)
     NextUnit,           // N   original: SelectNextUnit + centre on it
     SelectAllOnScreen,  // E   original: SelectAllUnitsInArea (the visible map)
@@ -57,6 +58,7 @@ struct KeyBinding {
 struct KeyContext {
     bool modern = false;  // !Session::originalControls()
     bool view3d = false;
+    SDL_Scancode alarmKey = SDL_SCANCODE_J;
 };
 
 std::span<const KeyBinding> keyBindings();

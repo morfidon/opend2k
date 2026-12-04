@@ -1,4 +1,5 @@
 #pragma once
+#include "render/radar_alarm.hpp"
 // The original in-game UI (Graphics: Original), drawn the way DUNE2000.DAT draws it:
 // the UIBB.R16 frame (options bar on top, sidebar on the right), the UI_ENG.R16 buttons
 // (scroll arrows, repair/sell/orb/guard/retreat, upgrade/starport, options), the credits
@@ -93,6 +94,7 @@ public:
     void mouseUp(int button);
     // Radar drag (left button held, no units selected): world pixel of the cell under the
     // point; false when outside the radar or the radar is off (navigateWithoutRadar: the camera works).
+    RadarAlarm alarm;
     bool radarToWorld(float sx, float sy, const game::World& w, int side, int& wx, int& wy) const;
     void wheel(float sx, float sy, float dy, const game::World& w, int side);
     // Opens the starport page (as the STARPORT button does), e.g. for one-frame screenshots.

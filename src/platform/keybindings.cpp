@@ -19,6 +19,7 @@ constexpr KeyBinding kBindings[] = {
     {A::SetPrimary, SDL_SCANCODE_P, false, S::Original, V::Any, true, "Make the selected building primary"},
     {A::SetPrimary, SDL_SCANCODE_P, true, S::Modern, V::Any, false, "Make the selected building primary"},
     {A::PauseMenu, SDL_SCANCODE_P, false, S::Modern, V::Any, false, "In-game menu"},
+    {A::LastAlarm, SDL_SCANCODE_J, false, S::Both, V::Any, false, "Centre on last radar alarm"},
     {A::CentreBase, SDL_SCANCODE_H, false, S::Both, V::Any, true, "Centre on the base"},
     {A::NextUnit, SDL_SCANCODE_N, false, S::Both, V::Any, true, "Select the next unit"},
     {A::SelectAllOnScreen, SDL_SCANCODE_E, false, S::Original, V::Any, true, "Select all units on screen"},
@@ -36,6 +37,10 @@ constexpr KeyBinding kBindings[] = {
     {A::ResetCamera, SDL_SCANCODE_END, false, S::Both, V::Only3D, false, "Reset the camera (north up, default tilt)"},
 };
 
+SDL_Scancode boundKey(const KeyBinding& b, KeyContext c) {
+    return b.action == A::LastAlarm ? c.alarmKey : b.scancode;
+}
+
 bool active(const KeyBinding& b, KeyContext c) {
     if (b.scheme == S::Original && c.modern) return false;
     if (b.scheme == S::Modern && !c.modern) return false;
@@ -52,7 +57,7 @@ KeyAction resolveKey(SDL_Scancode sc, SDL_Keymod mod, KeyContext ctx) {
     const bool shift = (mod & SDL_KMOD_SHIFT) != 0;
     KeyAction loose = A::None;
     for (const KeyBinding& b : kBindings) {
-        if (b.scancode != sc || !active(b, ctx)) continue;
+        if (boundKey(b, ctx) != sc || !active(b, ctx)) continue;
         if (b.shift == shift) return b.action;
         if (!b.shift && loose == A::None) loose = b.action;  // Shift held, no Shift-specific binding: still the plain key
     }
@@ -63,20 +68,20 @@ KeyAction resolveKey(SDL_Scancode sc, SDL_Keymod mod, KeyContext ctx) {
 bool actionHeld(KeyAction action, const bool* keys, int keyCount, KeyContext ctx) {
     if (!keys) return false;
     for (const KeyBinding& b : kBindings)
-        if (b.action == action && active(b, ctx) && int(b.scancode) < keyCount && keys[b.scancode]) return true;
+        if (b.action == action && active(b, ctx) && int(boundKey(b, ctx)) < keyCount && keys[boundKey(b, ctx)]) return true;
     return false;
 }
 
 std::string shortcutLabel(KeyAction action, KeyContext ctx) {
     for (const KeyBinding& b : kBindings)
         if (b.action == action && active(b, ctx))
-            return std::string(b.shift ? "Shift+" : "") + SDL_GetScancodeName(b.scancode);
+            return std::string(b.shift ? "Shift+" : "") + SDL_GetScancodeName(boundKey(b, ctx));
     return {};
 }
 
 SDL_Scancode actionScancode(KeyAction action, KeyContext ctx) {
     for (const KeyBinding& b : kBindings)
-        if (b.action == action && active(b, ctx)) return b.scancode;
+        if (b.action == action && active(b, ctx)) return boundKey(b, ctx);
     return SDL_SCANCODE_UNKNOWN;
 }
 

@@ -12,6 +12,7 @@
 #include "platform/resolution3d.hpp"
 #include "platform/saves.hpp"
 #include "platform/keybindings.hpp"
+#include "render/radar_alarm.hpp"
 #include "platform/settings.hpp"
 #include "render/control_groups.hpp"
 #include "render/cursor.hpp"
@@ -686,6 +687,7 @@ private:
     void toGame(float& x, float& y) const;      // window output pixels -> game pixels
     void toGameEvent(SDL_Event& e) const;       // the same for a mouse event's coordinates
     SDL_FRect minimapArea_{};
+    render::RadarAlarm radarAlarm_;
     // Mouse interaction state: left = select (click or box), right = order (click) or pan (drag).
     bool dragging_ = false, rightMoved_ = false, leftDown_ = false, minimapDrag_ = false;
     float rightPressX_ = 0, rightPressY_ = 0;  // where the right button went down (click vs drag tolerance)

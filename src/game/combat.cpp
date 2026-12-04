@@ -902,7 +902,12 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                 if (!amount(bt.armorType, px - cx * 32 - 16, py - cy * 32 - 16, dmg)) continue;
                 if (b.side != attacker && !(b.flags & 6)) {
                     b.flags |= building_flags::kWasAttacked;
-                    mentat(vs, "UNDERATTACK", true, 300);
+                    if (isHuman(vs)) {
+                        mentat(vs, "UNDERATTACK", true, 300);
+                        // Keep the advisor speech global; spot is the building centre for the radar.
+                        sounds_.back().spotX = (b.tileX + b.maxX + 1) * 16;
+                        sounds_.back().spotY = (b.tileY + b.maxY + 1) * 16;
+                    }
                 }
                 if (dmg < static_cast<std::uint32_t>(b.health) || b.deadTimer != 0) {
                     if (attacker != -1 && w != spiceWeapon && diplomacy(vs, sideByte) == 2) breakAlliance(vs, sideByte);

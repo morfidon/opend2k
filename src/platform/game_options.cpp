@@ -369,7 +369,9 @@ void scrollDeviceChoice(Ui& ui, Settings& s, const SDL_FRect& r) {
 // Announcer (not original; game/sound_system.hpp): the 1998 speech queue or the Modern one.
 void announcerChoice(Ui& ui, Settings& s, const SDL_FRect& r) {
     int v = s.modernAnnouncer ? 1 : 0;
-    if (ui.choice(r, tr("Announcer"), v, trList({"Original", "Modern"}))) s.modernAnnouncer = v == 1;
+    if (ui.choice(leftHalf(r), tr("Announcer"), v, trList({"Original", "Modern"}))) s.modernAnnouncer = v == 1;
+    int key = s.alarmKey - 'J';
+    if (ui.choice(rightHalf(r), tr("Last alarm key"), key, {"J", "K", "L"})) s.alarmKey = char('J' + key);
 }
 
 // Limits (not original when Unlimited; re/notes/limits.md): order limit (64 units per group

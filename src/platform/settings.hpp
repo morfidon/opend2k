@@ -552,6 +552,7 @@ struct Settings {
     // upgrade can be started. On in the Enhanced / 3D presets, off in Original (the classic sidebar shows no pulse
     // unless it is turned on there). Presentation only. settings.ini "upgradeReminder".
     bool upgradeReminder = false;
+    char alarmKey = 'J';  // J, K or L; unoccupied in both battlefield control schemes.
     // Smooth driving (not original; docs/STATUS.md "Smooth driving", render/smooth_drive.hpp): ground
     // vehicles are drawn driving round the corners of their route (curves through the tile centres,
     // creeping round while the original turns in place), facing where they drive, their turrets

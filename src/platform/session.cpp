@@ -367,6 +367,7 @@ void Session::toGameEvent(SDL_Event& e) const {
 }
 
 void Session::createWorld() {
+    radarAlarm_ = {};
     const GameData& g = *data_;
     game::Rules rules = rulesOf(g);
     // "Unit limit" (not original): chosen for new games; a loaded game keeps its own (applySave).
@@ -763,6 +764,7 @@ void Session::cycleViewSide() {
             for (int i = side.firstUnit; i != -1; i = side.nextObject(i)) side.units[i].selected = false;
             for (int i = side.firstBuilding; i != -1; i = side.nextObject(i)) side.buildings[i].selected = false;
         }
+        radarAlarm_ = {};
         playerSide_ = s;
         world_->setViewSide(s);
         mapRenderer_->playerSide = playerSide_;
@@ -802,6 +804,7 @@ bool Session::saveToSlot(int slot, std::string& error, const std::string& name) 
 }
 
 void Session::applySave(const game::SaveMeta& meta, std::span<const std::uint8_t> worldSection) {
+    radarAlarm_ = {};
     game::loadWorldState(*world_, worldSection, meta.version);
     groups_.setUseWorld(!world_->multiplayer());
     groups_.clear();  // (single player: the groups come with the save, in Unit::groupId)
@@ -1679,6 +1682,11 @@ int Session::sampleOf(const game::SoundEvent& ev) const {
 }
 
 void Session::playSoundEvents(const game::World& world) {
+    if (!radarOn()) radarAlarm_ = {};
+    else for (const auto& event : world.soundEvents()) {
+        if (event.side == playerSide_ && event.house && event.spotX >= 0 && std::string_view(event.name) == "UNDERATTACK")
+            radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks()};
+    }
     if (!out_->ok()) return;
     const game::SoundView view = soundView();
     const int sfx = sfxVolume();
@@ -1847,7 +1855,7 @@ static bool deployable(const game::World& world, int side, int unitIndex) {
     return world.unitTemplate(*u).specialBehavior == game::behaviour::kMcv || world.canDeploy(side, unitIndex);
 }
 
-KeyContext Session::keyContext() const { return {!originalControls(), view3d() != nullptr}; }
+KeyContext Session::keyContext() const { return {!originalControls(), view3d() != nullptr, SDL_Scancode(SDL_SCANCODE_J + settings_.alarmKey - 'J')}; }
 
 // The hotkeys' camera helpers. The original places the view in whole pixels (BattleFieldPos); glideViewOn is a cut
 // without Smooth camera.
@@ -1959,6 +1967,9 @@ bool Session::doHotkey(KeyAction a) {
         return true;
     case KeyAction::SetPrimary:
         if (!ended) world.orderSetPrimarySelected(side);
+        return true;
+    case KeyAction::LastAlarm:
+        if (radarOn() && radarAlarm_.x >= 0) glideViewOn(float(radarAlarm_.x), float(radarAlarm_.y));
         return true;
     case KeyAction::CentreBase: centreOnBase(); return true;
     case KeyAction::NextUnit:
@@ -3641,6 +3652,7 @@ void Session::renderPhoneUi(game::World& world) {
         skin_->fill(minimapArea_, render::Colour{0, 0, 0, Uint8(80 * ra)});
         std::vector<SDL_FPoint> footprint;
         minimap_->draw(minimapArea_, cam_, viewW_, viewH_, ra, false, viewFootprint3D(footprint) ? &footprint : nullptr);
+        if (radarOn()) radarAlarm_.draw(r_, minimap_->placement(minimapArea_), world.width(), world.height());
         skin_->outline(minimapArea_, render::Colour{255, 236, 200, Uint8(110 * ra)}, std::max(1.0f, std::round(ppp_)));
     }
     if (hud_->drawerRect().w > 0) {
@@ -4783,6 +4795,7 @@ void Session::renderFrame(Ui& ui) {
         classic_->tooltips = !paused_ && end == game::GameEnd::None;
         classic_->shroudShown = mapRenderer_->showShroud;
         classic_->skirmish = data_->start.skirmish;
+        classic_->alarm = radarAlarm_;
         classic_->upgradePulse = upgradePulse();
         classic_->draw(world, playerSide_, cam.x, cam.y, lines, 0, rawMouseX_, rawMouseY_);
         if (classicTarget_) {
@@ -4848,6 +4861,7 @@ void Session::renderFrame(Ui& ui) {
         skin_->fill(minimapArea_, render::Colour{4, 4, 4, 255});
         std::vector<SDL_FPoint> footprint;
         minimap_->draw(minimapArea_, cam_, viewW_, viewH, 1.0f, true, viewFootprint3D(footprint) ? &footprint : nullptr);
+        if (radarOn()) radarAlarm_.draw(r_, minimap_->placement(minimapArea_), world.width(), world.height());
     } else {
         if (radarFade_ == 0) radarFade_ = 1;
         skin_->radarOff(minimapArea_, float(std::min(radarFade_, 64)) / 64.0f, render::tr("RADAR OFFLINE"));
