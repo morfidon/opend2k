@@ -100,6 +100,8 @@ private:
     Uint64 powerEventMs_ = 0;
     bool powerEventLow_ = false;
     Uint64 fundsRejectMs_ = 0;
+    Uint64 creditPopMs_ = 0;
+    int creditPopSign_ = 0;
     Uint64 lastTopBarMs_ = 0;
     int pendingDelta_ = 0;
     Uint64 pendingDeltaMs_ = 0;

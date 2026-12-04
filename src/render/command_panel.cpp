@@ -239,11 +239,17 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
         for (const auto& s : incomeSamples_) sumGain += s.gain;
         incomePerMin_ = sumGain * 2;  // 30-second rolling window -> per minute
         if (diff != 0) {
+            if (std::abs(diff) >= 100) {
+                creditPopMs_ = now;
+                creditPopSign_ = diff > 0 ? 1 : -1;
+            }
             // Coalesce same-sign ticks (e.g. harvester unload or factory drain) before emitting a popup.
             if (pendingDelta_ != 0 && ((pendingDelta_ > 0) != (diff > 0))) {
                 if (std::abs(pendingDelta_) >= 50) {
                     if (creditPopups_.size() >= 4) creditPopups_.erase(creditPopups_.begin());
                     creditPopups_.push_back({pendingDelta_, now});
+                    creditPopMs_ = now;
+                    creditPopSign_ = pendingDelta_ > 0 ? 1 : -1;
                 }
                 pendingDelta_ = 0;
             }
@@ -254,6 +260,8 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
             ((now - pendingDeltaMs_ >= 280 && std::abs(pendingDelta_) >= 50) || std::abs(pendingDelta_) >= 300)) {
             if (creditPopups_.size() >= 4) creditPopups_.erase(creditPopups_.begin());
             creditPopups_.push_back({pendingDelta_, now});
+            creditPopMs_ = now;
+            creditPopSign_ = pendingDelta_ > 0 ? 1 : -1;
             pendingDelta_ = 0;
         }
         if (dt > 0.0f) {
@@ -279,9 +287,35 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
     const bool silosHigh = eco.storage > 0 && std::int64_t(eco.spice) * 100 >= std::int64_t(eco.storage) * 85;
     const float siloPulse = silosHigh ? (0.5f + 0.5f * std::sin(float(now) * 0.01f)) : 0.0f;
     if (silosHigh) {
-        const Colour rim = eco.spice >= eco.storage ? Colour{255, 92, 58, Uint8(110 + 135 * siloPulse)}
-                                                    : Colour{255, 176, 56, Uint8(80 + 130 * siloPulse)};
+        const bool silosFull = eco.spice >= eco.storage;
+        const Colour rim = silosFull ? Colour{255, 92, 58, Uint8(110 + 135 * siloPulse)}
+                                     : Colour{255, 176, 56, Uint8(80 + 130 * siloPulse)};
         skin_.outline(c, rim, std::max(1.0f, skin_.px(1.2f)));
+        // Rising golden/amber spice motes along the credits box when silos are near/at capacity.
+        const int moteCount = silosFull ? 6 : 3;
+        for (int i = 0; i < moteCount; ++i) {
+            const float phase = std::fmod(float(now) * 0.0011f + float(i) * (1.0f / float(moteCount)), 1.0f);
+            const float mx = c.x + skin_.px(6.0f) + (c.w - skin_.px(12.0f)) * std::fmod(float(i) * 0.37f + 0.13f, 1.0f)
+                           + std::sin(phase * 6.2831853f + float(i)) * skin_.px(1.5f);
+            const float my = c.y + c.h * (0.85f - phase * 0.95f);
+            const float sz = std::max(1.5f, skin_.px(1.6f) * (1.0f - 0.4f * phase));
+            const Uint8 ma = Uint8(std::clamp(int(std::sin(phase * 3.14159265f) * (silosFull ? 225.0f : 145.0f)), 0, 225));
+            const Colour mc = silosFull ? Colour{255, 185, 70, ma} : Colour{255, 220, 110, ma};
+            skin_.fill({std::round(mx), std::round(my), sz, sz}, mc);
+        }
+    }
+    // Directional gain/spend flow trail along the bottom of the credits box.
+    float creditPop = 0.0f;
+    if (creditPopMs_ > 0 && now >= creditPopMs_ && now - creditPopMs_ < 260) {
+        const float u = float(now - creditPopMs_) / 260.0f;
+        creditPop = std::sin(u * 3.14159265f);
+        const float trailW = c.w * 0.38f;
+        const float travel = creditPopSign_ > 0 ? (1.0f - u) : u;
+        const float tx = c.x + travel * (c.w - trailW);
+        const float th = std::max(1.5f, skin_.px(1.8f));
+        const Colour tc = creditPopSign_ > 0 ? Colour{120, 255, 130, Uint8(std::clamp(int(creditPop * 210.0f), 0, 210))}
+                                             : Colour{255, 130, 88, Uint8(std::clamp(int(creditPop * 195.0f), 0, 195))};
+        skin_.fill({tx, c.y + c.h - th - 1.0f, trailW, th}, tc);
     }
     const float cy = c.y + c.h / 2;
     // A small spice gem: an amber diamond (pulses brighter orange-red when silos are >= 85% full).
@@ -301,11 +335,11 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
     }
     const int displayCredits = std::clamp(int(std::lround(shownCredits_)), 0, 9999999);
     const std::string cr = std::to_string(displayCredits);
-    const float sc = skin_.ts() * 1.15f;
+    const float sc = skin_.ts() * (1.15f + 0.12f * creditPop);
     const double deltaSign = double(actualCredits) - shownCredits_;
-    const Colour numCol = deltaSign > 15.0 ? Colour{160, 245, 145, 255}
-                        : deltaSign < -15.0 ? Colour{255, 150, 120, 255}
-                                            : Colour{255, 214, 130, 255};
+    const Colour numCol = (deltaSign > 15.0 || (creditPop > 0.2f && creditPopSign_ > 0)) ? Colour{160, 245, 145, 255}
+                        : (deltaSign < -15.0 || (creditPop > 0.2f && creditPopSign_ < 0)) ? Colour{255, 150, 120, 255}
+                                                                                          : Colour{255, 214, 130, 255};
     skin_.label(cr, c.x + c.w - skin_.px(5) - skin_.textW(cr, sc, true), cy - skin_.textH(sc) / 2, numCol, sc, true);
 
     // Floating +/- credit popups beneath the credits box.
