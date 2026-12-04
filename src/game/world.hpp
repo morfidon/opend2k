@@ -676,6 +676,16 @@ struct ShotEvent {
     int srcX = 0, srcY = 0, dstX = 0, dstY = 0;  // pixels
 };
 constexpr std::uint32_t kShotEventTicks = 16;
+// A kill (render-only output like ShotEvent, not original: the frontend's "+1" popups). Recorded
+// when a weapon of `killerSide` destroys a unit or a building of another side; kept kShotEventTicks.
+struct KillEvent {
+    std::uint32_t tick = 0;
+    int killerSide = 0;
+    int killer = 0xFFFF;       // the firing unit / building slot (kNoIndex: unknown)
+    int victimSide = 0;
+    int x = 0, y = 0;          // the victim's position, pixels
+    bool building = false;
+};
 
 // Mission outcome for the local player (gWin / gLose).
 enum class GameEnd { None, Won, Lost };
@@ -1105,6 +1115,8 @@ public:
     const std::vector<SoundEvent>& soundEvents() const { return sounds_; }
     // Bullets created during the last kShotEventTicks ticks (ShotEvent; render only).
     const std::vector<ShotEvent>& shotEvents() const { return shots_; }
+    // Kills during the last kShotEventTicks ticks (KillEvent; render only).
+    const std::vector<KillEvent>& killEvents() const { return kills_; }
     // _ScreenShakes: set to 10 by DestroyBuilding, counted down by the model every tick
     // (FUN_00446690, which draws a random offset: see screenShakeOffset()).
     int screenShakes() const { return screenShakes_; }
@@ -1809,6 +1821,7 @@ private:
     std::vector<SoundEvent> sounds_;
     std::vector<SoundEvent> uiSounds_;
     std::vector<ShotEvent> shots_;  // render-only output (not saved, never read by the model)
+    std::vector<KillEvent> kills_;  // render-only output (not saved, never read by the model)
     int screenShakes_ = 0;
     int unitResponseType_ = -1, unitResponseKind_ = 0;
     formats::Vars defaultVars_{};

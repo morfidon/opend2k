@@ -369,6 +369,7 @@ void Session::toGameEvent(SDL_Event& e) const {
 void Session::createWorld() {
     radarAlarm_ = {};
     alertLog_.clear();
+    killPopups_.clear();
     if (minimap_) minimap_->resetZoom();
     camBookmarks_ = {};
     toastText_.clear();
@@ -4641,6 +4642,79 @@ void Session::drawOffscreenThreat(const render::Camera& cam) {
     SDL_RenderLines(r_, outline, 4);
 }
 
+// Not original: each kill by one of the player's units or buildings (World::killEvents) pops a gold
+// "+1" over the killer that rises and fades over ~1.3 s; kills by the same killer while its popup is
+// up raise the count ("+2", a little pop). The popup follows the killer while it lives.
+void Session::drawKillPopups(const game::World& world, const render::Camera& cam) {
+    const Uint64 nowMs = SDL_GetTicks();
+    const std::uint32_t tick = world.gameTicks();
+    if (tick < lastKillTick_) lastKillTick_ = tick;  // (a load / restart)
+    if (playerSide_ >= 0 && playerSide_ < int(world.sides().size())) {
+        const auto& me = world.sides()[std::size_t(playerSide_)];
+        for (const game::KillEvent& k : world.killEvents()) {
+            if (k.tick <= lastKillTick_ || k.tick > tick || k.killerSide != playerSide_) continue;
+            const int idx = k.killer;
+            if (idx < 0 || idx >= int(me.links.size())) continue;
+            const auto kind = me.links[std::size_t(idx)].kind;
+            const bool building = kind == game::SlotKind::Building;
+            if (!building && kind != game::SlotKind::Unit) continue;
+            auto it = std::find_if(killPopups_.begin(), killPopups_.end(),
+                                   [&](const KillPopup& p) { return p.idx == idx && p.building == building && nowMs - p.ms < 1000; });
+            if (it != killPopups_.end()) {
+                ++it->count;
+                it->ms = nowMs;
+                continue;
+            }
+            KillPopup p;
+            p.idx = idx;
+            p.building = building;
+            p.ms = nowMs;
+            if (building) {
+                const auto& b = me.buildings[std::size_t(idx)];
+                p.x = (b.tileX + b.maxX + 1) * 16.0f;
+                p.y = b.tileY * 32.0f;
+            } else {
+                const auto& u = me.units[std::size_t(idx)];
+                p.x = float(game::fixToPixel(u.posX));
+                p.y = float(game::fixToPixel(u.posY));
+            }
+            if (killPopups_.size() >= 24) killPopups_.erase(killPopups_.begin());
+            killPopups_.push_back(p);
+        }
+    }
+    lastKillTick_ = tick;
+    std::erase_if(killPopups_, [&](const KillPopup& p) { return nowMs - p.ms > 1300; });
+    if (classicUi() || !skin_ || killPopups_.empty() || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
+    const auto& me = world.sides()[std::size_t(playerSide_)];
+    for (KillPopup& p : killPopups_) {
+        if (!p.building && p.idx < int(me.units.size())) {  // follow the killer while it lives
+            const auto& u = me.units[std::size_t(p.idx)];
+            if (u.alive && u.state != game::UnitState::Dead && me.links[std::size_t(p.idx)].kind == game::SlotKind::Unit) {
+                p.x = float(game::fixToPixel(u.posX));
+                p.y = float(game::fixToPixel(u.posY));
+            }
+        }
+        float sx = 0, sy = 0;
+        if (view3d()) {
+            if (!view3d()->worldToScreen(p.x, p.y, 18.0f, sx, sy) || !std::isfinite(sx) || !std::isfinite(sy)) continue;
+        } else {
+            sx = (p.x - cam.x) * cam.zoom;
+            sy = (p.y - cam.y) * cam.zoom;
+        }
+        if (sx < -30 || sx > float(viewW_) + 30 || sy < -30 || sy > float(viewH_) + 30) continue;
+        if (world.outsideSight(int(p.x), int(p.y))) continue;
+        const float t = float(nowMs - p.ms) / 1300.0f;
+        const float rise = skin_->px(6.0f) + skin_->px(16.0f) * (1.0f - (1.0f - t) * (1.0f - t));
+        const float a = t < 0.65f ? 1.0f : std::clamp((1.0f - t) / 0.35f, 0.0f, 1.0f);
+        const float pop = t < 0.12f ? 1.0f + 0.35f * (1.0f - t / 0.12f) : 1.0f;
+        const std::string label = "+" + std::to_string(std::min(p.count, 99));
+        const float ts = skin_->ts() * 1.05f * pop, tw = skin_->textW(label, ts, true), th = skin_->textH(ts);
+        const float x = std::round(sx - tw * 0.5f), y = std::round(sy - skin_->px(14.0f) - rise - th);
+        skin_->label(label, x + 1, y + 1, render::Colour{0, 0, 0, Uint8(std::clamp(int(a * 200.0f), 0, 255))}, ts, true);
+        skin_->label(label, x, y, render::Colour{255, 214, 96, Uint8(std::clamp(int(a * 255.0f), 0, 255))}, ts, true);
+    }
+}
+
 void Session::drawStatusOverlays(const game::World& world, const render::Camera& cam) {
     if (classicUi() || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
     const Uint64 nowMs = SDL_GetTicks();
@@ -5691,6 +5765,7 @@ void Session::renderFrame(Ui& ui) {
     drawWeaponRanges(world, cam);
     drawSuperweaponReticle(cam);
     drawStatusOverlays(world, cam);
+    drawKillPopups(world, cam);
     drawOffscreenThreat(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain

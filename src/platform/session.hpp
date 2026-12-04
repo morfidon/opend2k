@@ -348,6 +348,7 @@ private:
     void drawSuperweaponReticle(const render::Camera& cam);
     void drawOffscreenThreat(const render::Camera& cam);
     void drawStatusOverlays(const game::World& world, const render::Camera& cam);
+    void drawKillPopups(const game::World& world, const render::Camera& cam);  // "+1" over the player's killers
     void drawIdleHarvesterBadge(const game::World& world);
     void drawSpecialStatusPill(const game::World& world);
     void drawIdleArmyBadge(const game::World& world);
@@ -735,6 +736,15 @@ private:
     Uint64 toastUntilMs_ = 0;
     render::RadarAlarm radarAlarm_;
     render::AlertLog alertLog_;
+    struct KillPopup {  // not original: a rising "+N" over a unit / building of the player that destroyed something
+        int idx = -1;
+        bool building = false;
+        float x = 0, y = 0;  // world pixels (the killer's last known position)
+        Uint64 ms = 0;       // the latest kill merged into it
+        int count = 1;
+    };
+    std::vector<KillPopup> killPopups_;
+    std::uint32_t lastKillTick_ = 0;
     std::array<SDL_FRect, render::AlertLog::kMax> alertRows_{};  // drawn rows (screen), alertRowN_ of them
     std::array<int, render::AlertLog::kMax> alertRowRef_{};      // the alertLog_ entry of each row
     int alertRowN_ = 0;

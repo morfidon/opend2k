@@ -4161,9 +4161,14 @@ void testAttackMove() {
     CHECK(w->orderGroupAttackMove(0, 34, 5) == 1);
     w->tick();
     CHECK(w->isAttackMoving(0, a));
-    int engagedTicks = 0, firstKill = -1, secondKill = -1, arrived = -1;
+    int engagedTicks = 0, firstKill = -1, secondKill = -1, arrived = -1, killEvents = 0;
     for (int k = 1; k <= 1500 && arrived < 0; ++k) {
         w->tick();
+        for (const auto& e : w->killEvents())  // (render-only kill log; each kill seen in its own tick)
+            if (e.tick == w->gameTicks()) {
+                ++killEvents;
+                CHECK(e.killerSide == 0 && e.killer == a && e.victimSide == 1 && !e.building);
+            }
         const Unit& u = w->sides()[0].units[a];
         if (u.state == UnitState::AttackingUnit) ++engagedTicks;
         if (w->sides()[1].unitsLost >= 1 && firstKill < 0) firstKill = k;
@@ -4176,6 +4181,7 @@ void testAttackMove() {
     CHECK(arrived > secondKill);
     CHECK(engagedTicks > 0);
     CHECK(w->sides()[0].unitsKilled == 2);
+    CHECK(killEvents == 2);
     CHECK(w->attackMoves().empty());
     const Unit& g = w->sides()[0].units[a];
     CHECK(g.rememberX == 34 && g.rememberY == 5);
@@ -12225,6 +12231,7 @@ int main() {
     if (std::getenv("D2K_TEST_QOL_ONLY")) {  // the QOL / gameplay addition tests alone
         testAlertLog();
         testAffordEta();
+        testAttackMove();
         std::printf("%s\n", failures ? "QOL TESTS FAILED" : "qol tests passed");
         return failures ? 1 : 0;
     }

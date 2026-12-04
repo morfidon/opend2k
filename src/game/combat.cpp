@@ -936,6 +936,8 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                         b.attackerIndex = firer;
                         b.attackerSide = static_cast<std::uint8_t>(attacker);
                         ++sides_[sideByte & 7].buildingsKilled;
+                        if (attacker >= 0 && attacker < kMaxSides && sideByte != vs)  // (render only)
+                            kills_.push_back({gameTicks_, attacker, firer, vs, (b.tileX + b.maxX + 1) * 16, (b.tileY + b.maxY + 1) * 16, true});
                     }
                     ++S.buildingsLost;
                     destroyBuilding(b, false);
@@ -995,6 +997,8 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                     u.attackerIndex = firer;
                     u.attackerSide = static_cast<std::uint8_t>(attacker);
                     ++sides_[sideByte & 7].unitsKilled;
+                    if (notWorm && attacker >= 0 && attacker < kMaxSides && sideByte != vs)  // (render only)
+                        kills_.push_back({gameTicks_, attacker, firer, vs, px16(u.posX), px16(u.posY), false});
                 }
                 if (ut.isInfantry && rules_.armour && weapon(w).warhead < formats::kOrigWarheads)
                     setInfantryAnim(u, static_cast<int>(rules_.armour->warheads[weapon(w).warhead].infantryDeath) + 9);

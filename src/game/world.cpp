@@ -741,6 +741,7 @@ void World::tick() {
     sounds_ = std::move(uiSounds_);  // speech of UI clicks since the last tick
     uiSounds_.clear();
     std::erase_if(shots_, [&](const ShotEvent& e) { return e.tick + std::uint32_t(e.delay) + kShotEventTicks < gameTicks_; });
+    std::erase_if(kills_, [&](const KillEvent& e) { return e.tick + kShotEventTicks < gameTicks_; });
     if (mp_.active) applyMpRules();  // lobby rules: no frontend setting can change them
     if (timerValue_ != -1) --timerValue_;  // _gTimerValue
     for (int s = 0; s < kMaxSides; ++s)    // DoAI FUN_0041b610 for every enabled CAI

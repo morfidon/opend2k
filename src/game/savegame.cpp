@@ -418,6 +418,7 @@ struct SaveAccess {
         w.sounds_.clear();
         w.uiSounds_.clear();
         w.shots_.clear();
+        w.kills_.clear();
     }
 };
 
