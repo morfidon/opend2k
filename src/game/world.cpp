@@ -557,7 +557,11 @@ void World::processOrder(const Order& o) {
     case Order::BuildingPick: buildingPick(o.side, o.x); return;
     case Order::BuildingCancel: buildingCancel(o.side, o.x); return;
     case Order::PlaceBuilding: {
-        const bool had = sides_[o.side].buildingQueue.type >= 0;
+        const ProductionSlot& q = sides_[o.side].buildingQueue;
+        // Not original: only for the side's ready item of that type. A build plan (build_plans.cpp) or a
+        // co-op partner may have placed it after this order was given; it must not be spent twice.
+        if (q.type != o.targetIndex || q.progress < kBuildDone) return;
+        const bool had = true;
         placeBuilding(o.side, o.targetIndex, o.x, o.y);
         if (had && sides_[o.side].buildingQueue.type < 0) buildPlansPlaced(o.side, o.targetIndex);  // (not original)
         return;
@@ -581,6 +585,7 @@ void World::processOrder(const Order& o) {
     case Order::AppendMove: {
         Unit* u = unit(o.side, o.unitIndex);
         if (!u || !unitCanTakeOrders(u, true) || !inBounds(o.x, o.y)) return;
+        if (!patrols_.empty() && isPatrolling(o.side, o.unitIndex)) cancelAttackMove(o.side, o.unitIndex);  // (not original)
         auto it = std::find_if(moveRoutes_.begin(), moveRoutes_.end(), [&](const MoveRoute& r) {
             return r.side == o.side && r.unit == o.unitIndex;
         });

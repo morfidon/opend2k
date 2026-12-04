@@ -1751,6 +1751,31 @@ void testBuildPlans() {
         std::printf("build plans: outward line, near segment at tick %d, far one at %d%s", firstAt, secondAt, "\n");
         CHECK(firstAt > 0 && secondAt > firstAt && w->buildPlans().empty());
     }
+    {  // a single plan belongs to its job: a cancel drops it; without money an idle yard waits instead of holding
+        auto w = base();
+        CHECK(w->orderBuildBuilding(0, kWind));
+        w->tick();
+        CHECK(w->orderBuildPlan(0, kWind, 3, 8, false, false));
+        w->tick();
+        CHECK(w->buildPlans().size() == 1);
+        w->orderCancelBuilding(0, kWind);
+        w->tick();
+        w->orderCancelBuilding(0, kWind);
+        w->tick();
+        CHECK(w->buildPlans().empty() && !w->buildingQueue(0).active);
+        // no single plan without a job of that type
+        w->orderBuildPlan(0, kWind, 3, 8, false, false);
+        w->tick();
+        CHECK(w->buildPlans().empty());
+        w->sides()[0].cash = 0;
+        w->sides()[0].spice = 0;
+        w->orderBuildPlan(0, kWind, 3, 8, true, true);
+        for (int k = 0; k < 5; ++k) w->tick();
+        CHECK(w->buildPlans().size() == 1 && !w->buildingQueue(0).active);
+        w->sides()[0].cash = 1000;
+        w->tick();
+        CHECK(w->buildingQueue(0).active && !w->buildingQueue(0).onHold);
+    }
     // A save round trip in the middle of a line.
     auto orders = [](World& w, std::uint32_t step) {
         if (step == 2) {
@@ -4404,6 +4429,13 @@ void testPatrol() {
         CHECK(reachedB && backAtA && w->isPatrolling(0, a));
         // Any other order ends it.
         w->orderStop(0, a);
+        w->tick();
+        CHECK(!w->isPatrolling(0, a) && !w->isAttackMoving(0, a));
+        // A queued (Shift) waypoint ends a patrol too, so the waypoint can run.
+        w->orderPatrol(0, a, 20, 5);
+        w->tick();
+        CHECK(w->isPatrolling(0, a));
+        w->orderMove(0, a, 10, 9, true);
         w->tick();
         CHECK(!w->isPatrolling(0, a) && !w->isAttackMoving(0, a));
         // An unarmed unit just moves (no route).
@@ -7947,7 +7979,8 @@ void testAffordEta() {
     CHECK(affordEta(500, 800, 600).shortfall == 0);                 // affordable
     CHECK(affordEta(0, 0, 0).shortfall == 0);                       // nothing left to pay
     CHECK(affordEta(900, 300, 0).shortfall == 600 && affordEta(900, 300, 0).seconds == -1);  // no income
-    CHECK(affordEta(900, 300, 600).seconds == 61);                  // 600 at 600/min: 60 s, rounded up
+    CHECK(affordEta(900, 300, 600).seconds == 60);                  // 600 at 600/min: exactly 60 s
+    CHECK(affordEta(901, 300, 600).seconds == 61);                  // 601: rounded up
     CHECK(affordEta(900, -50, 1200).shortfall == 900);              // negative credits count as none
 }
 

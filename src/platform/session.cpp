@@ -740,7 +740,7 @@ void Session::toggleTacticalPause() {
 void Session::setPaused(bool p) {
     if (p && !paused_) { pauseOpened_ = true; pauseOptions_ = false; liveAdjust_ = false; pauseSlots_ = 0; pauseBriefing_ = false; }
     paused_ = p;
-    attackMoveArmed_ = false;
+    attackMoveArmed_ = patrolArmed_ = false;
     leftDown_ = dragging_ = minimapDrag_ = false;
     last_ = SDL_GetTicksNS();
 }
@@ -759,7 +759,7 @@ bool Session::ruleBuildPlans() const {
 void Session::buildingIconClick(int type) {
     game::World& world = *world_;
     const game::QueueState q = world.buildingQueue(playerSide_);
-    if (ruleBuildPlans() && q.active && q.type == type && !q.ready && !q.onHold) {
+    if (ruleBuildPlans() && !phone_ && !classicUi() && q.active && q.type == type && !q.ready && !q.onHold) {
         placingType_ = type;
         planPlacing_ = true;
         cursorMode_ = 0;
@@ -781,7 +781,10 @@ std::vector<std::pair<int, int>> Session::wallLine(int x1, int y1) const {
     const bool across = std::abs(dx) >= std::abs(dy);
     const int n = std::min(31, across ? std::abs(dx) : std::abs(dy));
     const int sx = across ? (dx > 0 ? 1 : -1) : 0, sy = across ? 0 : (dy > 0 ? 1 : -1);
-    for (int i = 0; i <= n; ++i) v.push_back({wallDragX_ + sx * i, wallDragY_ + sy * i});
+    for (int i = 0; i <= n; ++i) {
+        const std::pair<int, int> c{wallDragX_ + sx * i, std::max(1, wallDragY_ + sy * i)};  // (the row clamp: one cell once)
+        if (std::find(v.begin(), v.end(), c) == v.end()) v.push_back(c);
+    }
     return v;
 }
 
@@ -836,10 +839,12 @@ void Session::cycleViewSide() {
             for (int i = side.firstBuilding; i != -1; i = side.nextObject(i)) side.buildings[i].selected = false;
         }
         radarAlarm_ = {};
-    alertLog_.clear();
-    camBookmarks_ = {};
-    toastText_.clear();
-    toastUntilMs_ = 0;
+        alertLog_.clear();
+        killPopups_.clear();  // (per-side effects: another side's slots)
+        promotions_.clear();
+        camBookmarks_ = {};
+        toastText_.clear();
+        toastUntilMs_ = 0;
         playerSide_ = s;
         world_->setViewSide(s);
         mapRenderer_->playerSide = playerSide_;
@@ -881,6 +886,8 @@ bool Session::saveToSlot(int slot, std::string& error, const std::string& name) 
 void Session::applySave(const game::SaveMeta& meta, std::span<const std::uint8_t> worldSection) {
     radarAlarm_ = {};
     alertLog_.clear();
+    killPopups_.clear();
+    promotions_.clear();
     camBookmarks_ = {};
     toastText_.clear();
     toastUntilMs_ = 0;
@@ -1848,8 +1855,12 @@ void Session::selectInRect(float x0, float y0, float x1, float y1, bool additive
     if (view3d() && !click) {  // 3D: the box is a screen rectangle, not a world one
         if (!additive) deselectAll();
         auto& me3 = world_->sides()[playerSide_];
+        bool other = false;  // (boxSkipsHarvester: anything else in the box leaves the harvesters out)
+        for (int i = me3.firstUnit; i != -1 && !other; i = me3.nextObject(i))
+            other = me3.units[i].alive && unitInScreenBox(me3.units[i], x0, y0, x1, y1) && !boxSkipsHarvester(me3.units[i]);
         for (int i = me3.firstUnit; i != -1; i = me3.nextObject(i))
-            if (me3.units[i].alive && unitInScreenBox(me3.units[i], x0, y0, x1, y1)) me3.units[i].selected = true;
+            if (me3.units[i].alive && unitInScreenBox(me3.units[i], x0, y0, x1, y1) && !(other && boxSkipsHarvester(me3.units[i])))
+                me3.units[i].selected = true;
         return;
     }
     if (view3d()) {  // 3D click: the picked world point as a tiny box
@@ -1870,10 +1881,17 @@ void Session::selectInRect(float x0, float y0, float x1, float y1, bool additive
     auto& units = me.units;
     if (!additive) deselectAll();
     bool any = false;
-    for (auto& u : units) {
-        if (!u.alive) continue;
+    auto inside = [&](const game::Unit& u) {
         const float px = float(game::fixToPixel(u.posX)), py = float(game::fixToPixel(u.posY));
-        if (px >= wx0 && px <= wx1 && py >= wy0 && py <= wy1) {
+        return u.alive && px >= wx0 && px <= wx1 && py >= wy0 && py <= wy1;
+    };
+    bool other = false;  // a box (not a click) with anything but harvesters leaves them out (boxSkipsHarvester)
+    if (!click)
+        for (const auto& u : units)
+            if (inside(u) && !boxSkipsHarvester(u)) { other = true; break; }
+    for (auto& u : units) {
+        if (!u.alive || (other && boxSkipsHarvester(u))) continue;
+        if (inside(u)) {
             u.selected = true;
             any = true;
             if (click) break;
@@ -2351,15 +2369,14 @@ bool Session::attackMoveActive() const {
 }
 
 bool Session::attackMoveClick(float wx, float wy) {
-    const bool patrol = patrolPending() && rulePatrol();
-    attackMoveArmed_ = false;
-    patrolArmed_ = false;
+    const bool patrol = patrolArmed_ && rulePatrol();
+    attackMoveArmed_ = patrolArmed_ = false;
     game::World& world = *world_;
     const int side = playerSide_;
     const int tx = int(wx) >> 5, ty = int(wy) >> 5;
     if (!world.inBounds(tx, ty) || !anyUnitSelected()) return false;
-    // A visible enemy under the cursor: the ordinary attack order on it.
-    if (!(world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
+    // A visible enemy under the cursor: the ordinary attack order on it (not for a patrol: its far end).
+    if (!patrol && !(world.outsideSight(tx, ty) || (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))) {
         int os = -1, oi = -1;
         bool enemy = false;
         if (const game::Unit* u = world.unitAt(int(wx), int(wy), os, oi))
@@ -2397,9 +2414,8 @@ bool Session::minimapOrder(float wx, float wy, bool smart) {
     if (!world.inBounds(tx, ty)) return false;
     const float cx = tx * 32.0f + 16, cy = ty * 32.0f + 16;
     if (attackMoveActive()) {  // not original: attack-move (or patrol) there
-        const bool patrol = patrolPending() && rulePatrol();
-        attackMoveArmed_ = false;
-        patrolArmed_ = false;
+        const bool patrol = patrolArmed_ && rulePatrol();
+        attackMoveArmed_ = patrolArmed_ = false;
         if ((patrol ? world.orderGroupPatrol(side, tx, ty) : world.orderGroupAttackMove(side, tx, ty)) == 0) return false;
         unitResponse(true);
         orderFeedback(Feedback::RadarAttackMove, cx, cy);
@@ -2968,7 +2984,7 @@ void Session::handleEvent(const SDL_Event& ev) {
     switch (e.type) {
     case SDL_EVENT_KEY_DOWN:
         if (e.key.key == SDLK_ESCAPE && attackMoveArmed_) {  // Esc first drops a pending attack-move
-            attackMoveArmed_ = false;
+            attackMoveArmed_ = patrolArmed_ = false;
             break;
         }
         if (e.key.scancode >= SDL_SCANCODE_F5 && e.key.scancode <= SDL_SCANCODE_F8 && !e.key.repeat &&
@@ -2996,7 +3012,7 @@ void Session::handleEvent(const SDL_Event& ev) {
         // cancel; the original has no A hotkey); holding A while clicking works too (attackMoveHeld).
         if (e.key.scancode == actionScancode(KeyAction::AttackMove, keyContext()) && !e.key.repeat && ruleAttackMove() &&
             !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
-            if (attackMoveArmed_ && !patrolArmed_) attackMoveArmed_ = false;
+            if (attackMoveArmed_ && !patrolArmed_) attackMoveArmed_ = patrolArmed_ = false;
             else if (anyUnitSelected() && placingType_ < 0 && cursorMode_ == 0) attackMoveArmed_ = true;
             patrolArmed_ = false;
         }
@@ -3312,6 +3328,11 @@ void Session::handleEvent(const SDL_Event& ev) {
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (e.button.button == SDL_BUTTON_MIDDLE) middleDrag_ = false;
         if (e.button.button == SDL_BUTTON_LEFT && wallDrag_) {  // wall lines (not original)
+            if (e.button.x >= viewW_ || e.button.y < 0 || e.button.y >= viewH_ || overUi(e.button.x, e.button.y) ||
+                beyondMap(e.button.x, e.button.y)) {
+                wallDrag_ = false;  // let go off the battlefield: no line, the wall stays ready to place
+                break;
+            }
             const auto [px, py] = placementTile(e.button.x, e.button.y);
             finishWallLine(px, py);
             break;
@@ -3340,7 +3361,7 @@ void Session::handleEvent(const SDL_Event& ev) {
                     screenToWorld(e.button.x, e.button.y, wx, wy);
                     const SDL_Keymod mod = SDL_GetModState();
                     const bool attackMove = ruleAttackMove() && attackMoveHeld() && cursorMode_ == 0;
-                    attackMoveArmed_ = false;  // a right click drops "A then click"
+                    attackMoveArmed_ = patrolArmed_ = false;  // a right click drops "A then click"
                     if (attackMove && attackMoveClick(wx, wy)) {
                         // A + right click: attack-move (not original)
                     } else if (settings_.rallyPoints && rallyClick(world, side, int(wx), int(wy))) {
@@ -3403,7 +3424,8 @@ void Session::handleEvent(const SDL_Event& ev) {
                     float awx = 0, awy = 0;
                     const bool attackMove = !box && attackMoveActive();
                     if (attackMove) screenToWorld(e.button.x, e.button.y, awx, awy);
-                    attackMoveArmed_ = false;
+                    attackMoveArmed_ = false;  // (patrolArmed_ stays for attackMoveClick, which consumes it)
+                    if (!attackMove) patrolArmed_ = false;
                     float pwx = 0, pwy = 0;
                     // Not original (Modern's click used to only re-select it; issue #4): a click on an already selected
                     // deployer (MCV, Devastator, thumper, saboteur) deploys it, as the original's second click does.
@@ -4129,6 +4151,7 @@ void Session::renderPhoneUi(game::World& world) {
         const float ra = (phoneRadar_ == 1 ? 0.72f : 0.52f) * (0.6f + 0.4f * a);
         skin_->fill(minimapArea_, render::Colour{0, 0, 0, Uint8(80 * ra)});
         std::vector<SDL_FPoint> footprint;
+        if (minimap_->zoom() > 1.0f) minimap_->resetZoom();  // (the phone layout has no minimap zoom)
         minimap_->draw(minimapArea_, cam_, viewW_, viewH_, ra, false, viewFootprint3D(footprint) ? &footprint : nullptr);
         if (radarOn()) radarAlarm_.draw(r_, minimap_->placement(minimapArea_), world.width(), world.height());
         skin_->outline(minimapArea_, render::Colour{255, 236, 200, Uint8(110 * ra)}, std::max(1.0f, std::round(ppp_)));
@@ -4259,7 +4282,9 @@ void Session::update() {
     syncGraphics();
     layout();
     // The armed attack-move ends with the selection, a menu, or the rule going off.
-    if (attackMoveArmed_ && (paused_ || cheatsOpen_ || !ruleAttackMove() || !anyUnitSelected())) attackMoveArmed_ = false;
+    if (attackMoveArmed_ && (paused_ || cheatsOpen_ || !ruleAttackMove() || !anyUnitSelected())) attackMoveArmed_ = patrolArmed_ = false;
+    if (!attackMoveArmed_) patrolArmed_ = false;
+    if (wallDrag_ && (paused_ || placingType_ < 0 || !(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK))) wallDrag_ = false;
     if (world_ && !world_->multiplayer()) {  // (multiplayer: lobby rules, kept by the World)
         world_->rallyPointsEnabled = settings_.rallyPoints;  // "Factory rally points" (not original)
         // "Order limit" (not original): applies to the next order at once.
@@ -4771,6 +4796,7 @@ void Session::drawKillPopups(const game::World& world, const render::Camera& cam
                 p.y = b.tileY * 32.0f;
             } else {
                 const auto& u = me.units[std::size_t(idx)];
+                p.type = u.type;
                 p.x = float(game::fixToPixel(u.posX));
                 p.y = float(game::fixToPixel(u.posY));
             }
@@ -4785,7 +4811,7 @@ void Session::drawKillPopups(const game::World& world, const render::Camera& cam
     for (KillPopup& p : killPopups_) {
         if (!p.building && p.idx < int(me.units.size())) {  // follow the killer while it lives
             const auto& u = me.units[std::size_t(p.idx)];
-            if (u.alive && u.state != game::UnitState::Dead && me.links[std::size_t(p.idx)].kind == game::SlotKind::Unit) {
+            if (u.alive && u.state != game::UnitState::Dead && u.type == p.type && me.links[std::size_t(p.idx)].kind == game::SlotKind::Unit) {
                 p.x = float(game::fixToPixel(u.posX));
                 p.y = float(game::fixToPixel(u.posY));
             }
@@ -4827,7 +4853,9 @@ void Session::drawWormWarnings(const game::World& world, const render::Camera& c
             const auto& w = side.units[std::size_t(i)];
             if (!w.alive || w.type < 0 || T.units[w.type].specialBehavior != game::behaviour::kSandworm) continue;
             if (w.state != game::UnitState::Wandering || (w.flags & game::unit_flags::kCloaked)) continue;  // (deep: no wake)
-            if (world.shroudOf(playerSide_, w.blockFromX, w.blockFromY) != 0 || world.outsideSight(w.blockFromX, w.blockFromY))
+            // (Cell::shroud holds the viewer's plane while a frame is drawn: swapViewShroud)
+            if (!world.inBounds(w.blockFromX, w.blockFromY) || (world.cell(w.blockFromX, w.blockFromY).shroud & 0xF) == 1 ||
+                world.outsideSight(w.blockFromX, w.blockFromY))
                 continue;
             const float wx = float(game::fixToPixel(w.posX)), wy = float(game::fixToPixel(w.posY));
             const float dist = std::hypot(float(w.targetX) * 32 + 16 - wx, float(w.targetY) * 32 + 16 - wy) / 32.0f;
@@ -4889,7 +4917,7 @@ void Session::drawVeteranChevrons(const game::World& world, const render::Camera
         if (v.side != playerSide_ && (u.flags & game::unit_flags::kCloaked)) continue;
         const int tx = game::fixToPixel(u.posX) >> 5, ty = game::fixToPixel(u.posY) >> 5;
         if (!world.inBounds(tx, ty) || world.outsideSight(tx, ty) ||
-            (mapRenderer_->showShroud && (world.shroudOf(world.viewSide(), tx, ty) & 0xF) == 1))
+            (mapRenderer_->showShroud && (world.cell(tx, ty).shroud & 0xF) == 1))  // (the drawn plane: swapViewShroud)
             continue;
         const float ux = float(game::fixToPixel(u.posX)), uy = float(game::fixToPixel(u.posY));
         const float lift = T.units[u.type].isInfantry ? 14.0f : 20.0f;
@@ -4927,7 +4955,10 @@ void Session::drawPromotions(const game::World& world, const render::Camera& cam
     for (const game::PromotionEvent& p : world.promotionEvents()) {
         if (p.tick <= lastPromotionTick_ || p.tick > tick || p.side != playerSide_) continue;
         if (promotions_.size() >= 12) promotions_.erase(promotions_.begin());
-        promotions_.push_back({p.unit, p.rank, float(p.x), float(p.y), nowMs});
+        const int ptype = p.unit >= 0 && p.unit < int(world.sides()[std::size_t(playerSide_)].units.size())
+                              ? world.sides()[std::size_t(playerSide_)].units[std::size_t(p.unit)].type
+                              : -1;
+        promotions_.push_back({p.unit, p.rank, ptype, float(p.x), float(p.y), nowMs});
     }
     lastPromotionTick_ = tick;
     std::erase_if(promotions_, [&](const Promotion& p) { return nowMs - p.ms > 1400; });
@@ -4937,7 +4968,7 @@ void Session::drawPromotions(const game::World& world, const render::Camera& cam
     for (Promotion& p : promotions_) {
         if (p.unit >= 0 && p.unit < int(me.units.size()) && me.links[std::size_t(p.unit)].kind == game::SlotKind::Unit) {
             const auto& u = me.units[std::size_t(p.unit)];
-            if (u.alive && u.state != game::UnitState::Dead) {
+            if (u.alive && u.state != game::UnitState::Dead && u.type == p.type) {
                 p.x = float(game::fixToPixel(u.posX));
                 p.y = float(game::fixToPixel(u.posY));
             }

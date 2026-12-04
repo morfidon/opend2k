@@ -1107,6 +1107,7 @@ public:
     const std::vector<PatrolRoute>& patrols() const { return patrols_; }
     bool isPatrolling(int side, int unitIndex) const;
     // Whether the save's QOL tail (v14+, savegame.cpp) has anything to hold.
+    void checkQolTail() const;  // savegame.cpp: the loaded QOL records are in range, else SaveError
     bool qolTailPresent() const { return !patrols_.empty() || veterancy_ || !vets_.empty() || !buildPlans_.empty(); }
 
     // ===================================================================================

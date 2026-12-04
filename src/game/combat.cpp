@@ -757,6 +757,12 @@ Unit* World::changeUnitOwner(int fromSide, int toSide, int index, bool keepState
         if (std::uint32_t* f = linearCellFlags(n.blockToX, n.blockToY))
             *f = (*f & ~kOwnerMask) | static_cast<std::uint32_t>(toSide & 0xff) | kVehicle;
     n.flags |= kChangedOwner;
+    if (!vets_.empty())  // not original (veterancy.cpp): the rank goes with the vehicle
+        for (VetRecord& v : vets_)
+            if (v.side == (fromSide & 7) && v.unit == index && v.type == n.type) {
+                v.side = toSide & 7;
+                v.unit = nidx;
+            }
     unitAdjustState(u, UnitState::Dead);
     return &n;
 }
@@ -939,7 +945,9 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                         b.attackerIndex = firer;
                         b.attackerSide = static_cast<std::uint8_t>(attacker);
                         ++sides_[sideByte & 7].buildingsKilled;
-                        if (sideByte != vs && bt.specialBehavior != building_behaviour::kWall) vetCreditKill(attacker, firer);
+                        if (sideByte != vs && bt.specialBehavior != building_behaviour::kWall && attacker >= 0 && attacker < kMaxSides &&
+                            diplomacy(attacker, vs) != 0)
+                            vetCreditKill(attacker, firer);  // (not original: veterancy; enemies and neutrals, not allies)
                         if (attacker >= 0 && attacker < kMaxSides && sideByte != vs)  // (render only)
                             kills_.push_back({gameTicks_, attacker, firer, vs, (b.tileX + b.maxX + 1) * 16, (b.tileY + b.maxY + 1) * 16, true});
                     }
@@ -1002,7 +1010,8 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                     u.attackerIndex = firer;
                     u.attackerSide = static_cast<std::uint8_t>(attacker);
                     ++sides_[sideByte & 7].unitsKilled;
-                    if (notWorm && sideByte != vs) vetCreditKill(attacker, firer);  // (not original: veterancy)
+                    if (notWorm && sideByte != vs && attacker >= 0 && attacker < kMaxSides && diplomacy(attacker, vs) != 0)
+                        vetCreditKill(attacker, firer);  // (not original: veterancy; enemies and neutrals, not allies)
                     if (notWorm && attacker >= 0 && attacker < kMaxSides && sideByte != vs)  // (render only)
                         kills_.push_back({gameTicks_, attacker, firer, vs, px16(u.posX), px16(u.posY), false});
                 }

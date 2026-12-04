@@ -402,6 +402,7 @@ struct SaveAccess {
             }
             if (ar.version >= 16) ar(w.buildPlans_);  // v16: build plans
             else w.buildPlans_.clear();
+            w.checkQolTail();  // (a reader: bad records throw SaveError)
         } else {
             w.patrols_.clear();
             w.veterancy_ = false;

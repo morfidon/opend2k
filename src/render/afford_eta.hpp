@@ -16,7 +16,7 @@ inline AffordEta affordEta(int remainingCost, int credits, int incomePerMin) {
     AffordEta r;
     if (remainingCost <= 0 || credits >= remainingCost) return r;
     r.shortfall = remainingCost - (credits > 0 ? credits : 0);
-    if (incomePerMin > 0) r.seconds = int((long long)r.shortfall * 60 / incomePerMin + 1);  // round up
+    if (incomePerMin > 0) r.seconds = int(((long long)r.shortfall * 60 + incomePerMin - 1) / incomePerMin);  // round up
     return r;
 }
 

@@ -753,7 +753,7 @@ private:
     render::RadarAlarm radarAlarm_;
     render::AlertLog alertLog_;
     struct KillPopup {  // not original: a rising "+N" over a unit / building of the player that destroyed something
-        int idx = -1;
+        int idx = -1, type = -1;  // the killer's slot and type (a reused slot holds another type: not followed)
         bool building = false;
         float x = 0, y = 0;  // world pixels (the killer's last known position)
         Uint64 ms = 0;       // the latest kill merged into it
@@ -761,7 +761,7 @@ private:
     };
     std::vector<KillPopup> killPopups_;
     struct Promotion {  // not original: a ranked-up unit's flash (World::promotionEvents)
-        int unit = -1, rank = 1;
+        int unit = -1, rank = 1, type = -1;
         float x = 0, y = 0;
         Uint64 ms = 0;
     };
