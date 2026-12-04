@@ -1802,6 +1802,10 @@ int Session::sampleOf(const game::SoundEvent& ev) const {
 
 void Session::playSoundEvents(const game::World& world) {
     const game::SoundView view = soundView();
+    for (const auto& event : world.soundEvents()) {
+        if (event.side == playerSide_ && event.house && event.name && std::string_view(event.name) == "CAPTURE")
+            captureCueUntilMs_ = SDL_GetTicks() + 300;
+    }
     if (!radarOn()) radarAlarm_ = {};
     else for (const auto& event : world.soundEvents()) {
         if (event.side == playerSide_ && event.house && event.spotX >= 0) {
@@ -5311,6 +5315,102 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
             it = sellingTracked_.erase(it);
         } else {
             ++it;
+        }
+    }
+
+    // Observe confirmed building upgrades and Engineer captures to spawn battlefield rings + banners.
+    const Uint64 banNow = SDL_GetTicks();
+    if (bannerTrackSide_ != playerSide_) {
+        bannerTrackSide_ = playerSide_;
+        lastUpgrades_.fill(0);
+        for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) lastUpgrades_[g] = me.upgrades[g];
+        seenOwnBuildings_.clear();
+        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
+            const auto& b = me.buildings[std::size_t(i)];
+            if (b.alive) seenOwnBuildings_.push_back({i, b.tileX, b.tileY, b.type});
+        }
+        buildingBanners_.clear();
+    } else {
+        // 1) Upgrade completions: upgrades[group] incremented.
+        for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) {
+            if (me.upgrades[g] > lastUpgrades_[g]) {
+                int spawned = 0;
+                for (int i = me.firstBuilding; i >= 0 && spawned < 4; i = me.nextObject(i)) {
+                    const auto& b = me.buildings[std::size_t(i)];
+                    if (!b.alive || T.buildings[b.type].buildingGroup != int(g)) continue;
+                    const auto& bt = T.buildings[b.type];
+                    const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
+                    const float cy = b.tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
+                    if (buildingBanners_.size() >= 8) buildingBanners_.erase(buildingBanners_.begin());
+                    buildingBanners_.push_back({cx, cy, render::tr("UPGRADED"), true, banNow});
+                    ++spawned;
+                }
+            }
+            lastUpgrades_[g] = me.upgrades[g];
+        }
+        // 2) Engineer captures: new building appearing on playerSide_ right when CAPTURE fires.
+        std::vector<OwnBldKey> curBlds;
+        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
+            const auto& b = me.buildings[std::size_t(i)];
+            if (!b.alive) continue;
+            curBlds.push_back({i, b.tileX, b.tileY, b.type});
+            if (captureCueUntilMs_ > 0 && banNow <= captureCueUntilMs_ && !(b.flags & game::building_flags::kBuildup)) {
+                const bool known = std::any_of(seenOwnBuildings_.begin(), seenOwnBuildings_.end(), [&](const OwnBldKey& k) {
+                    return k.index == i && k.tileX == b.tileX && k.tileY == b.tileY && k.type == b.type;
+                });
+                if (!known) {
+                    const auto& bt = T.buildings[b.type];
+                    const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
+                    const float cy = b.tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
+                    if (buildingBanners_.size() >= 8) buildingBanners_.erase(buildingBanners_.begin());
+                    buildingBanners_.push_back({cx, cy, render::tr("CAPTURED"), false, banNow});
+                    captureCueUntilMs_ = 0;
+                }
+            }
+        }
+        seenOwnBuildings_ = std::move(curBlds);
+    }
+    if (!buildingBanners_.empty()) {
+        constexpr Uint64 kBannerLife = 1500;
+        buildingBanners_.erase(
+            std::remove_if(buildingBanners_.begin(), buildingBanners_.end(),
+                           [banNow](const BuildingBanner& b) { return banNow < b.sinceMs || banNow - b.sinceMs >= kBannerLife; }),
+            buildingBanners_.end());
+        const render::Colour ac = skin_->accent();
+        for (const auto& bb : buildingBanners_) {
+            float sx = 0.0f, sy = 0.0f;
+            if (!projectWorld(bb.wx, bb.wy, sx, sy)) continue;
+            const float u = float(banNow - bb.sinceMs) / float(kBannerLife);
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            const float fade = u < 0.14f ? (u / 0.14f) : (1.0f - (u - 0.14f) / 0.86f);
+            // Expanding house-accent / gold ring on the ground for the first 650 ms.
+            if (u < 0.45f) {
+                const float ru = u / 0.45f;
+                const float rease = 1.0f - (1.0f - ru) * (1.0f - ru);
+                const float rx = (18.0f + 44.0f * rease) * (view3d() ? ppp_ : cam.zoom);
+                const float ry = rx * 0.72f;
+                SDL_FPoint ring[25];
+                for (int ri = 0; ri <= 24; ++ri) {
+                    const float a = float(ri) * 6.2831853f / 24.0f;
+                    ring[ri] = {sx + rx * std::cos(a), sy + ry * std::sin(a)};
+                }
+                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                const render::Colour rc = bb.isUpgrade ? render::Colour{255, 224, 115, 255} : ac;
+                SDL_SetRenderDrawColor(r_, rc.r, rc.g, rc.b, Uint8(std::clamp(int((1.0f - ru) * 245.0f), 0, 245)));
+                SDL_RenderLines(r_, ring, 25);
+            }
+            const Uint8 a = Uint8(std::clamp(int(fade * 255.0f), 0, 255));
+            const float ts = skin_->ts() * 1.08f;
+            const float tw = skin_->textW(bb.text, ts, true), th = skin_->textH(ts);
+            const float pad = skin_->px(5.0f);
+            const float py = sy - skin_->px(12.0f + 26.0f * ease);
+            const SDL_FRect box{std::round(sx - tw * 0.5f - pad), std::round(py - th * 0.5f - pad * 0.45f),
+                                std::round(tw + 2.0f * pad), std::round(th + pad * 0.9f)};
+            const render::Colour rim = bb.isUpgrade ? render::Colour{255, 220, 105, a} : render::Colour{ac.r, ac.g, ac.b, a};
+            skin_->fill(box, render::Colour{18, 14, 10, Uint8(std::clamp(int(fade * 215.0f), 0, 215))});
+            skin_->outline(box, rim, std::max(1.0f, skin_->px(1.2f)));
+            skin_->label(bb.text, box.x + pad, box.y + pad * 0.45f,
+                         render::Colour{255, 242, 195, a}, ts, true);
         }
     }
 

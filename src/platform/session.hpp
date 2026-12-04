@@ -779,6 +779,18 @@ private:
         Uint64 sinceMs = 0;
     };
     std::vector<SellPopup> sellPopups_;
+    struct BuildingBanner {
+        float wx = 0.0f, wy = 0.0f;
+        std::string text;
+        bool isUpgrade = false;
+        Uint64 sinceMs = 0;
+    };
+    int bannerTrackSide_ = -1;
+    std::array<std::uint8_t, 64> lastUpgrades_{};
+    struct OwnBldKey { int index = -1, tileX = 0, tileY = 0, type = -1; };
+    std::vector<OwnBldKey> seenOwnBuildings_;
+    Uint64 captureCueUntilMs_ = 0;
+    std::vector<BuildingBanner> buildingBanners_;
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
     SDL_FRect specialPillRect_{};
