@@ -2730,7 +2730,6 @@ void Session::handleEvent(const SDL_Event& ev) {
                 break;
         }
         {
-            auto& me = world.sides()[side];
             if (e.key.key >= SDLK_0 && e.key.key <= SDLK_9) {
                 // Control groups (UI-side): Ctrl+N assigns, N selects; 0 is group 10.
                 const int grp = e.key.key == SDLK_0 ? 10 : int(e.key.key - SDLK_1) + 1;
@@ -2739,16 +2738,8 @@ void Session::handleEvent(const SDL_Event& ev) {
                 // Smooth camera (not original): the same group key twice within 0.4 s centres the
                 // view on the group (a glide when near).
                 const Uint64 nowNs = SDL_GetTicksNS();
-                if (!assign && !e.key.repeat && smoothCam() && grp == lastGroupKey_ && nowNs - lastGroupKeyNs_ < 400000000ull) {
-                    double sx = 0, sy = 0;
-                    int n = 0;
-                    for (int i = me.firstUnit; i != -1; i = me.nextObject(i))
-                        if (me.units[i].alive && me.units[i].selected) {
-                            sx += game::fixToPixel(me.units[i].posX);
-                            sy += game::fixToPixel(me.units[i].posY);
-                            ++n;
-                        }
-                    if (n > 0) glideViewOn(float(sx / n), float(sy / n));
+                if (!assign && !e.key.repeat && grp == lastGroupKey_ && nowNs - lastGroupKeyNs_ < 400000000ull) {
+                    centreOnSelection();
                     lastGroupKey_ = -1;
                 } else if (!e.key.repeat) {
                     lastGroupKey_ = assign ? -1 : grp;
@@ -2765,8 +2756,14 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
-            if (const int group = controlGroupAt(x, y)) {
-                if (button == SDL_BUTTON_LEFT) controlGroup(group, false);
+            const int group = controlGroupAt(x, y);
+            const bool focusGroup = button == SDL_BUTTON_LEFT && e.button.clicks == 2 && group == lastGroupCard_;
+            lastGroupCard_ = button == SDL_BUTTON_LEFT ? group : 0;
+            if (group) {
+                if (button == SDL_BUTTON_LEFT) {
+                    controlGroup(group, false);
+                    if (focusGroup) centreOnSelection();
+                }
                 break;
             }
             // Every right press clears the repair / sell click mode (0x4433a0).

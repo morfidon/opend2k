@@ -650,6 +650,7 @@ private:
     bool smoothCam() const { return settings_.smoothCamera; }
     bool touchPanning_ = false;
     render::ControlGroups groups_;  // Ctrl+N / N (multiplayer: this player's own, outside the World)
+    int lastGroupCard_ = 0;      // Require both presses of a double-click on the same card.
     int lastGroupKey_ = -1;      // Smooth camera: a control group key pressed twice centres on the group
     Uint64 lastGroupKeyNs_ = 0;
     // Minimap jumps / group centring: a short glide when near (Smooth camera, 2D), else a cut.
