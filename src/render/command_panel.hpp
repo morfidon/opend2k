@@ -77,6 +77,10 @@ private:
         int delta = 0;
         Uint64 bornMs = 0;
     };
+    struct IncomeSample {
+        int gain = 0;
+        Uint64 ms = 0;
+    };
 
     UiSkin& skin_;
     float panelX_ = 0;
@@ -91,6 +95,8 @@ private:
     int pendingDelta_ = 0;
     Uint64 pendingDeltaMs_ = 0;
     std::vector<CreditPopup> creditPopups_;
+    std::vector<IncomeSample> incomeSamples_;
+    int incomePerMin_ = 0;
 };
 
 }  // namespace d2k::render

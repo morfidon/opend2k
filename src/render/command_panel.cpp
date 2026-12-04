@@ -190,9 +190,22 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
         pendingDelta_ = 0;
         pendingDeltaMs_ = now;
         creditPopups_.clear();
+        incomeSamples_.clear();
+        incomePerMin_ = 0;
     } else {
         const int diff = actualCredits - lastCredits_;
         lastCredits_ = actualCredits;
+        if (diff > 0) {
+            incomeSamples_.push_back({diff, now});
+            if (incomeSamples_.size() > 256) incomeSamples_.erase(incomeSamples_.begin());
+        }
+        incomeSamples_.erase(
+            std::remove_if(incomeSamples_.begin(), incomeSamples_.end(),
+                           [now](const IncomeSample& s) { return now < s.ms || now - s.ms > 30000; }),
+            incomeSamples_.end());
+        int sumGain = 0;
+        for (const auto& s : incomeSamples_) sumGain += s.gain;
+        incomePerMin_ = sumGain * 2;  // 30-second rolling window -> per minute
         if (diff != 0) {
             // Coalesce same-sign ticks (e.g. harvester unload or factory drain) before emitting a popup.
             if (pendingDelta_ != 0 && ((pendingDelta_ > 0) != (diff > 0))) {
@@ -220,12 +233,22 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
 
     const SDL_FRect c = creditsRect();
     skin_.well(c);
+    const bool silosHigh = eco.storage > 0 && std::int64_t(eco.spice) * 100 >= std::int64_t(eco.storage) * 85;
+    const float siloPulse = silosHigh ? (0.5f + 0.5f * std::sin(float(now) * 0.01f)) : 0.0f;
+    if (silosHigh) {
+        const Colour rim = eco.spice >= eco.storage ? Colour{255, 92, 58, Uint8(110 + 135 * siloPulse)}
+                                                    : Colour{255, 176, 56, Uint8(80 + 130 * siloPulse)};
+        skin_.outline(c, rim, std::max(1.0f, skin_.px(1.2f)));
+    }
     const float cy = c.y + c.h / 2;
-    // A small spice gem: an amber diamond.
+    // A small spice gem: an amber diamond (pulses brighter orange-red when silos are >= 85% full).
     {
-        const float d = skin_.px(4.5f), x = c.x + skin_.px(8);
+        const float d = skin_.px(4.5f) * (1.0f + 0.14f * siloPulse), x = c.x + skin_.px(8);
         SDL_Vertex v[4];
-        const SDL_FColor top{1.0f, 0.86f, 0.5f, 1}, bot{0.75f, 0.42f, 0.12f, 1};
+        const SDL_FColor top = silosHigh ? SDL_FColor{1.0f, 0.72f - 0.25f * siloPulse, 0.25f, 1}
+                                         : SDL_FColor{1.0f, 0.86f, 0.5f, 1};
+        const SDL_FColor bot = silosHigh ? SDL_FColor{0.92f, 0.28f, 0.1f, 1}
+                                         : SDL_FColor{0.75f, 0.42f, 0.12f, 1};
         v[0] = {{x, cy - d}, top, {0, 0}};
         v[1] = {{x + d * 0.8f, cy}, bot, {0, 0}};
         v[2] = {{x, cy + d}, bot, {0, 0}};
@@ -334,10 +357,19 @@ std::vector<UiSkin::TipLine> CommandPanel::tooltipAt(float x, float y, const gam
         return {{std::string(tr("Power")) + " " + std::to_string(eco.powerPercent) + "%", UiSkin::kGold},
                 {std::string(tr("Output")) + " " + std::to_string(eco.powerOutput) + "   " + tr("Demand") + " " + std::to_string(eco.powerDemand), hint},
                 {tr("Below 100%: slower building, no radar"), hint}};
-    if (in(creditsRect()))
-        return {{tr("Credits"), UiSkin::kGold},
-                {std::string(tr("Cash")) + " " + std::to_string(eco.cash) + "   " + tr("Spice") + " " + std::to_string(eco.spice) + " / " + std::to_string(eco.storage), hint},
-                {tr("Refineries and silos store the spice"), hint}};
+    if (in(creditsRect())) {
+        std::vector<UiSkin::TipLine> lines = {
+            {tr("Credits"), UiSkin::kGold},
+            {std::string(tr("Cash")) + " " + std::to_string(eco.cash) + "   " + tr("Spice") + " " + std::to_string(eco.spice) + " / " + std::to_string(eco.storage), hint},
+        };
+        if (incomePerMin_ > 0)
+            lines.push_back({std::string(tr("Income")) + " ~+$" + std::to_string(incomePerMin_) + "/min", UiSkin::kGood});
+        if (eco.storage > 0 && std::int64_t(eco.spice) * 100 >= std::int64_t(eco.storage) * 85)
+            lines.push_back({tr("Silos nearly full - build a silo"), UiSkin::kWarn});
+        else
+            lines.push_back({tr("Refineries and silos store the spice"), hint});
+        return lines;
+    }
     if (timerShown_ && in(timerRect())) return {{tr("Mission timer"), UiSkin::kGold}, {tr("Remaining mission time at the current game speed"), hint}};
     const int button = hit(x, y);
     if (button < 0) return {};
