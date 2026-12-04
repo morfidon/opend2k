@@ -6478,6 +6478,62 @@ void Session::renderFrame(Ui& ui) {
             text_->draw(msg, viewW_ / 2.0f - text_->width(msg, 3 * ppp_) / 2, viewH / 3.0f, render::Colour{255, 200, 90, 255}, 3 * ppp_);
         }
     }
+    if (!classic && !paused_ && end == game::GameEnd::None && cursorMode_ >= 2 && cursorMode_ <= 5) {
+        // Subtle pulsing viewport edge accent for active click modes (Repair, Sell, TargetWeapon),
+        // plus an animated blast-radius reticle under the pointer when aiming Ornithopters / Death Hand.
+        const Uint64 modeNow = SDL_GetTicks();
+        const float pulse = 0.5f + 0.5f * std::sin(float(modeNow) * (cursorMode_ >= 4 ? 0.011f : 0.007f));
+        const render::Colour mc = cursorMode_ == 2 ? render::Colour{90, 235, 165, 255}
+                                : cursorMode_ == 3 ? render::Colour{255, 185, 64, 255}
+                                                   : render::Colour{255, 76, 56, 255};
+        const float topY = phone_ && hud_ ? hud_->barBottom() : (command_ ? command_->topBarH() : 0.0f);
+        const float edgeT = std::max(2.0f, 3.0f * ppp_);
+        const float glowT = std::max(6.0f, 10.0f * ppp_);
+        const Uint8 rimA = Uint8(std::clamp(int((0.45f + 0.45f * pulse) * 210.0f), 0, 210));
+        const Uint8 softA = Uint8(std::clamp(int((0.25f + 0.35f * pulse) * 75.0f), 0, 75));
+        SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+        auto drawEdgeBand = [&](float t, Uint8 a) {
+            SDL_SetRenderDrawColor(r_, mc.r, mc.g, mc.b, a);
+            const SDL_FRect edges[4] = {
+                {0.0f, topY, float(viewW_), t},
+                {0.0f, float(viewH_) - t, float(viewW_), t},
+                {0.0f, topY + t, t, std::max(0.0f, float(viewH_) - topY - 2.0f * t)},
+                {float(viewW_) - t, topY + t, t, std::max(0.0f, float(viewH_) - topY - 2.0f * t)},
+            };
+            SDL_RenderFillRects(r_, edges, 4);
+        };
+        drawEdgeBand(glowT, softA);
+        drawEdgeBand(edgeT, rimA);
+
+        if ((cursorMode_ == 4 || cursorMode_ == 5) && mouseX_ >= 0 && mouseX_ < float(viewW_) && mouseY_ >= topY && mouseY_ < float(viewH_)) {
+            const float baseRadius = (cursorMode_ == 5 ? 96.0f : 68.0f) * (view3d() ? ppp_ : cam_.zoom);
+            const float outerR = baseRadius * (0.94f + 0.08f * pulse);
+            const float innerR = baseRadius * (0.35f + 0.65f * std::fmod(float(modeNow) * 0.0012f, 1.0f));
+            const float rot = float(modeNow) * 0.0018f;
+            SDL_FPoint ring[33];
+            for (int i = 0; i <= 32; ++i) {
+                const float a = float(i) * 6.2831853f / 32.0f;
+                ring[i] = {mouseX_ + outerR * std::cos(a), mouseY_ + outerR * std::sin(a)};
+            }
+            SDL_SetRenderDrawColor(r_, 255, 86, 62, Uint8(std::clamp(int(140.0f + 95.0f * pulse), 0, 235)));
+            SDL_RenderLines(r_, ring, 33);
+            for (int i = 0; i <= 32; ++i) {
+                const float a = float(i) * 6.2831853f / 32.0f;
+                ring[i] = {mouseX_ + innerR * std::cos(a), mouseY_ + innerR * std::sin(a)};
+            }
+            const float innerFade = 1.0f - (innerR - baseRadius * 0.35f) / std::max(1.0f, baseRadius * 0.65f);
+            SDL_SetRenderDrawColor(r_, 255, 196, 120, Uint8(std::clamp(int(innerFade * 185.0f), 0, 185)));
+            SDL_RenderLines(r_, ring, 33);
+            // Rotating crosshair ticks around the outer blast ring.
+            SDL_SetRenderDrawColor(r_, 255, 235, 195, 225);
+            for (int k = 0; k < 4; ++k) {
+                const float a = rot + float(k) * 1.5707963f;
+                const float ca = std::cos(a), sa = std::sin(a);
+                SDL_RenderLine(r_, mouseX_ + ca * (outerR - 7.0f * ppp_), mouseY_ + sa * (outerR - 7.0f * ppp_),
+                               mouseX_ + ca * (outerR + 5.0f * ppp_), mouseY_ + sa * (outerR + 5.0f * ppp_));
+            }
+        }
+    }
     SDL_SetRenderClipRect(r_, nullptr);
     if (classic) {
         SDL_SetRenderViewport(r_, nullptr);
