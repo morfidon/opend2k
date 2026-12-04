@@ -10,7 +10,7 @@ namespace d2k::render {
 
 namespace {
 constexpr double kDrawnFrame = 1.0 / 60.0;  // the original's drawn frame (cnc-ddraw maxfps 60)
-constexpr float kMoveLife = 0.6f, kAttackLife = 0.75f, kOutsideLife = 0.8f, kHoverLife = 0.45f;
+constexpr float kMoveLife = 0.6f, kAttackLife = 0.75f, kOutsideLife = 0.8f, kHoverLife = 0.45f, kLineLife = 0.85f;
 }  // namespace
 
 // AddCursorPuffAnimationToQueue 0x456d50: the first finished entry (frame >= frame count) takes
@@ -50,6 +50,28 @@ void OrderFeedback::addAttackMove(float wx, float wy) {
     m.x = wx;
     m.y = wy;
     markers_.push_back(m);
+}
+
+void OrderFeedback::addOrderLines(const game::World& w, int side, float destX, float destY, bool attackGround, bool attackMove) {
+    if (side < 0 || side >= int(w.sides().size())) return;
+    const auto& s = w.sides()[std::size_t(side)];
+    const Marker::Kind kind = attackGround ? Marker::AttackGround : attackMove ? Marker::AttackMove : Marker::Move;
+    std::vector<std::pair<float, float>> origins;
+    for (int i = s.firstUnit; i >= 0; i = s.nextObject(i)) {
+        const auto& u = s.units[std::size_t(i)];
+        if (!u.alive || !u.selected || u.state == game::UnitState::Dead) continue;
+        origins.emplace_back(float(game::fixToPixel(u.posX)), float(game::fixToPixel(u.posY)));
+    }
+    if (origins.empty()) return;
+    // Cap rendered lines to 12 evenly spaced units so large armies stay clean and readable.
+    constexpr std::size_t kMaxNew = 12;
+    const std::size_t stride = origins.size() > kMaxNew ? (origins.size() + kMaxNew - 1) / kMaxNew : 1;
+    for (std::size_t i = 0; i < origins.size(); i += stride) {
+        const float dx = destX - origins[i].first, dy = destY - origins[i].second;
+        if (dx * dx + dy * dy < 16.0f * 16.0f) continue;
+        if (lines_.size() >= 24) lines_.erase(lines_.begin());
+        lines_.push_back({origins[i].first, origins[i].second, destX, destY, kind, 0.0f});
+    }
 }
 
 void OrderFeedback::addAttackUnit(int side, int index) {
@@ -105,18 +127,21 @@ void OrderFeedback::update(double dt) {
         stepPuffs();
     }
     for (Marker& m : markers_) m.age += float(dt);
+    for (OrderLine& l : lines_) l.age += float(dt);
     hoverLeft_ = std::max(0.0f, hoverLeft_ - float(dt));
     std::erase_if(markers_, [](const Marker& m) {
         return m.age >= (m.kind == Marker::Outside ? kOutsideLife
                          : m.kind == Marker::Move || m.kind == Marker::AttackGround || m.kind == Marker::AttackMove ? kMoveLife
                                                                                                                  : kAttackLife);
     });
+    std::erase_if(lines_, [](const OrderLine& l) { return l.age >= kLineLife; });
 }
 
 void OrderFeedback::clear() {
     puffs_ = {};
     puffClock_ = 0;
     markers_.clear();
+    lines_.clear();
     hoverLeft_ = 0;
 }
 
@@ -171,10 +196,39 @@ void cross(SDL_Renderer* r, const std::function<bool(float, float, float&, float
 
 void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
                                const std::function<bool(float, float, float&, float&)>& project) const {
-    if (markers_.empty() && hoverLeft_ <= 0) return;
+    if (markers_.empty() && lines_.empty() && hoverLeft_ <= 0) return;
     SDL_BlendMode prev;
     SDL_GetRenderDrawBlendMode(r, &prev);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    // Animated dashed directional order lines from selected units to their target.
+    for (const OrderLine& l : lines_) {
+        float sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
+        if (!project(l.x0, l.y0, sx0, sy0) || !project(l.x1, l.y1, sx1, sy1)) continue;
+        const float dx = sx1 - sx0, dy = sy1 - sy0;
+        const float dist = std::hypot(dx, dy);
+        if (dist < 10.0f) continue;
+        const float t = std::clamp(l.age / kLineLife, 0.0f, 1.0f);
+        const float fade = t < 0.2f ? (t / 0.2f) : (1.0f - (t - 0.2f) / 0.8f);
+        const Uint8 a = Uint8(std::clamp(int(fade * 165.0f), 0, 165));
+        if (a == 0) continue;
+        const float ux = dx / dist, uy = dy / dist;
+        const float dash = 10.0f, gap = 7.0f, period = dash + gap;
+        const float phase = std::fmod(l.age * 72.0f, period);
+        if (l.kind == Marker::AttackGround) SDL_SetRenderDrawColor(r, 255, 84, 58, a);
+        else if (l.kind == Marker::AttackMove) SDL_SetRenderDrawColor(r, 255, 152, 34, a);
+        else SDL_SetRenderDrawColor(r, 118, 255, 118, a);
+        for (float d = phase; d < dist - 4.0f; d += period) {
+            const float d0 = std::max(0.0f, d);
+            const float d1 = std::min(dist - 4.0f, d + dash);
+            if (d1 > d0) SDL_RenderLine(r, sx0 + ux * d0, sy0 + uy * d0, sx0 + ux * d1, sy0 + uy * d1);
+        }
+        // Small chevron arrowhead near the destination.
+        const float tip = std::max(0.0f, dist - 6.0f);
+        const float ax = sx0 + ux * tip, ay = sy0 + uy * tip;
+        const float px = -uy, py = ux;
+        SDL_RenderLine(r, ax, ay, ax - ux * 6.0f + px * 4.0f, ay - uy * 6.0f + py * 4.0f);
+        SDL_RenderLine(r, ax, ay, ax - ux * 6.0f - px * 4.0f, ay - uy * 6.0f - py * 4.0f);
+    }
     if (hoverLeft_ > 0) {  // the pointer over the land beyond the map: a faint red cross
         const float a = 0.5f * std::min(1.0f, hoverLeft_ / (kHoverLife * 0.6f));
         cross(r, project, hoverX_ + 0.8f, hoverY_ + 0.8f, 7.6f, 2.0f, SDL_FColor{0, 0, 0, 0.5f * a});

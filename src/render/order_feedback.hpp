@@ -43,6 +43,7 @@ public:
     // Modern markers.
     void addMove(float wx, float wy, bool attackGround);
     void addAttackMove(float wx, float wy);  // not original: an orange ring at the attack-move target
+    void addOrderLines(const game::World& w, int side, float destX, float destY, bool attackGround, bool attackMove);
     void addAttackUnit(int side, int index);
     void addAttackBuilding(int side, int index);
     // Not original (3D "World beyond the map", docs/3d-mode.md): a small red cross on the land outside the
@@ -68,10 +69,16 @@ private:
         int side = -1, index = -1;
         float age = 0;
     };
+    struct OrderLine {
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        Marker::Kind kind = Marker::Move;
+        float age = 0;
+    };
     std::array<Puff, kPuffSlots> puffs_{};
     int puffFirst_ = -1, puffFrames_ = 0;
     double puffClock_ = 0;
     std::vector<Marker> markers_;
+    std::vector<OrderLine> lines_;
     float hoverX_ = 0, hoverY_ = 0, hoverLeft_ = 0;  // the pointer's cross beyond the map: seconds left
 };
 

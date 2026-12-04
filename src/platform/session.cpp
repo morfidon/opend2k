@@ -2138,17 +2138,29 @@ void Session::orderFeedback(Feedback kind, float wx, float wy, int targetSide, i
     case Feedback::Move:
     case Feedback::AttackGround:
         if (original) orderFeedback_.addPuff(int(wx), int(wy));
-        else orderFeedback_.addMove(wx, wy, kind == Feedback::AttackGround);
+        else {
+            orderFeedback_.addMove(wx, wy, kind == Feedback::AttackGround);
+            if (world_) orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, kind == Feedback::AttackGround, false);
+        }
         break;
     case Feedback::RadarMove:
-        if (!original) orderFeedback_.addMove(wx, wy, false);
+        if (!original) {
+            orderFeedback_.addMove(wx, wy, false);
+            if (world_) orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, false, false);
+        }
         break;
     case Feedback::AttackMove:  // not original: the puff like a move (Original), an orange ring (Enhanced / 3D)
         if (original) orderFeedback_.addPuff(int(wx), int(wy));
-        else orderFeedback_.addAttackMove(wx, wy);
+        else {
+            orderFeedback_.addAttackMove(wx, wy);
+            if (world_) orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, false, true);
+        }
         break;
     case Feedback::RadarAttackMove:
-        if (!original) orderFeedback_.addAttackMove(wx, wy);
+        if (!original) {
+            orderFeedback_.addAttackMove(wx, wy);
+            if (world_) orderFeedback_.addOrderLines(*world_, playerSide_, wx, wy, false, true);
+        }
         break;
     case Feedback::AttackUnit:
     case Feedback::AttackBuilding:
