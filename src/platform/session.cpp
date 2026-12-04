@@ -922,6 +922,9 @@ bool Session::saveToSlot(int slot, std::string& error, const std::string& name) 
     for (const LogLine& l : messageLog_) m.messages.push_back({l.text, l.until});
     if (!writeSaveSlot(slot, game::writeSaveFile(m, *world_), error)) return false;
     mentatSpeech("GAMESAVED", true);  // FUN_00474e20
+    toastText_ = render::tr("GAME SAVED");
+    toastSinceMs_ = SDL_GetTicks();
+    toastUntilMs_ = toastSinceMs_ + 1700;
     SDL_Log("Saved %s (tick %u) to %s", m.name.c_str(), m.gameTicks, slotPath(slot).c_str());
     return true;
 }
@@ -7175,6 +7178,8 @@ void Session::renderFrame(Ui& ui) {
                                 std::round(tw + 2 * padX), std::round(th + 2 * padY)};
             skin_->fill(box, render::Colour{24, 17, 11, Uint8(std::clamp(int(a * 225.0f), 0, 225))});
             const render::Colour ac = skin_->accent();
+            skin_->fill({box.x, box.y, box.w, std::max(2.0f, skin_->px(2.0f))},
+                        render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 245.0f), 0, 245))});
             skin_->outline(box, render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(a * 220.0f), 0, 220))},
                            std::max(1.0f, skin_->px(1.0f)));
             skin_->label(toastText_, box.x + padX, box.y + padY,
