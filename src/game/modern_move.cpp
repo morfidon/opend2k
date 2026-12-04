@@ -417,7 +417,13 @@ bool World::modernPlan(Unit& u) {
             }
             if (d < 4) cardinal[d] = cell.cost >= 0;
             if (cell.cost < 0) continue;
-            if (d >= 4 && !(startBlocked && cc == start) && (!cardinal[d - 4] || !cardinal[(d - 3) % 4])) continue;
+            if (d >= 4 && (!cardinal[d - 4] || !cardinal[(d - 3) % 4])) {
+                if (cc != start) continue;
+                // A driveable dock can have no clear cardinal exit, including when infantry
+                // occupy the only straight lane. Let it leave through a gap between structures.
+                if (!startBlocked && (cardinal[0] || cardinal[1] || cardinal[2] || cardinal[3] ||
+                    !(this->cell(nx, cy).flags & kBuilding) || !(this->cell(cx, ny).flags & kBuilding))) continue;
+            }
             const int ng = g + (d >= 4 ? 14 : 10) + cell.cost;
             if (cell.seen == astarStamp_ && astarG_[std::size_t(n)] <= ng) continue;
             cell.seen = astarStamp_;

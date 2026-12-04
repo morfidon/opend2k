@@ -6949,6 +6949,34 @@ void testModernLeaveBuildingCell() {
     CHECK(!onBuilding && vehicleCellCount(*w) == 1);
 }
 
+// A dock is driveable, but adjacent structures can leave only a diagonal exit.
+void testModernSingleVehicleLeavesDock() {
+    EcoFixture f;
+    for (int type : {kHarv, kTank}) {
+        enum Layout { Closed, Open, InfantryInStraightLane };
+        for (Layout layout : {Closed, Open, InfantryInStraightLane}) {
+            const bool open = layout != Closed;
+            auto w = f.world(24, 24);
+            w->setModernMovement(true);
+            CHECK(w->addBuilding(0, kRefin, 6, 6, true, true) >= 0);
+            const int sx = 8, sy = 7;
+            for (int y = sy - 1; y <= sy + 1; ++y)
+                for (int x = sx - 1; x <= sx + 1; ++x)
+                    if (!(x == sx && y == sy) && !(open && x == sx - 1 && y == sy + 1) &&
+                        !(layout == InfantryInStraightLane && x == sx + 1 && y == sy))
+                        w->cell(x, y).flags |= cell_flags::kBuilding;
+            if (layout == InfantryInStraightLane) CHECK(w->addUnit(0, kInfantry, sx + 1, sy, sx + 1, sy) >= 0);
+            const int i = w->addUnit(0, type, sx, sy, sx, sy);
+            Unit& u = w->sides()[0].units[i];
+            u.selected = true;
+            CHECK(w->smartOrder(0, 3 * 32 + 16, 10 * 32 + 16) == SmartOrder::Move);
+            runUntilIdle(*w, 0, i, 1200);
+            CHECK(u.blockFromX == (open ? 3 : sx) && u.blockFromY == (open ? 10 : sy));
+            CHECK(vehicleCellCount(*w) == 1);
+        }
+    }
+}
+
 // A harvester on a refinery dock in a pocket of buildings whose only straight way out is the cell
 // the next harvester waits on to dock (owner report 2026-11-25, SAVE3.SAV / load row "4.", E5V1:
 // three Ordos harvesters by two adjacent refineries stood for good). The boxed-in one is the
@@ -12262,6 +12290,7 @@ int main() {
         testModernHarvesterCycle();
         testHarvesterAirlift();
         testModernLeaveBuildingCell();
+        testModernSingleVehicleLeavesDock();
         testModernDockPocket();
         testModernRoundStandingUnits();
         testModernGroupAttack();
@@ -12287,6 +12316,7 @@ int main() {
     testModernHarvesterCycle();
     testHarvesterAirlift();
     testModernLeaveBuildingCell();
+    testModernSingleVehicleLeavesDock();
     testModernDockPocket();
     testModernRoundStandingUnits();
     testModernGroupAttack();
