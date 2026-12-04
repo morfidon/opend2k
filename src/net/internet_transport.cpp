@@ -57,14 +57,21 @@ bool InternetTransport::open(const std::string& server, std::string& error) {
     return true;
 }
 
-std::vector<Endpoint> InternetTransport::localCandidates() const {
-    std::vector<Endpoint> v;
+const std::vector<Endpoint>& InternetTransport::localCandidates() {
+    const std::uint64_t t = now();
     const std::uint16_t port = sock_.localPort();
-    for (std::uint32_t ip : opend2k::localIPv4Addresses()) {
-        if (v.size() >= static_cast<std::size_t>(opend2k::kMaxLocalCandidates)) break;
-        v.push_back(Endpoint{ip, port});
+    // Refresh only on first use, if the local port changed, or every 60 s (avoids synchronous
+    // GetAdaptersAddresses / getifaddrs OS syscalls every 2 s keepalive on the main game thread).
+    const bool portChanged = !localCandidatesCache_.empty() && localCandidatesCache_[0].port != port;
+    if (localCandidatesAt_ == 0 || portChanged || t - localCandidatesAt_ >= 60000) {
+        localCandidatesCache_.clear();
+        for (std::uint32_t ip : opend2k::localIPv4Addresses()) {
+            if (localCandidatesCache_.size() >= static_cast<std::size_t>(opend2k::kMaxLocalCandidates)) break;
+            localCandidatesCache_.push_back(Endpoint{ip, port});
+        }
+        localCandidatesAt_ = t ? t : 1;
     }
-    return v;
+    return localCandidatesCache_;
 }
 
 void InternetTransport::fail(const std::string& why) {
@@ -299,11 +306,11 @@ void InternetTransport::onPunch(const Endpoint& from, std::span<const std::uint8
         return;
     }
     p.rttDirect = rtt;
-    if (p.path != Path::Direct) {  // our probe got through and back: a direct path (also after a relay fallback)
+    if (p.path != Path::Direct || from != p.direct) {  // direct path verified (also recovers immediately from NAT port rebind)
         p.path = Path::Direct;
         p.direct = from;
     }
-    if (from == p.direct) p.lastDirectRecv = now();
+    p.lastDirectRecv = now();
 }
 
 void InternetTransport::onServer(std::span<const std::uint8_t> d, int& peer, std::vector<std::uint8_t>& out, bool& delivered) {

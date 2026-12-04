@@ -272,13 +272,18 @@ void ChunkSender::poll(std::uint64_t now, const XferLimits& lim, const std::func
         send(seq, last, std::span<const std::uint8_t>(buf_.data() + std::min(a, buf_.size()), b > a ? b - a : 0));
         tokens_ -= double(std::max<std::size_t>(b > a ? b - a : 0, 64));
     };
-    // Resends: unacked chunks older than the timeout (longer after each resend).
+    // Resends: fast-retransmit on >= 3 higher SACKs, or unacked chunks older than the timeout (longer after each resend).
     const std::uint64_t rto = static_cast<std::uint64_t>(std::clamp(srtt_ * 2 + 60, 120, 3000));
+    const std::uint64_t fastMinAge = static_cast<std::uint64_t>(std::clamp(srtt_ / 2, 20, 250));
     for (auto& [seq, f] : flight_) {
-        if (f.acked || now - f.sentAt < rto * static_cast<std::uint64_t>(std::min(f.sends, 4))) continue;
+        if (f.acked) continue;
+        const bool fast = f.sends == 1 && f.sacksAfter >= 3 && now - f.sentAt >= fastMinAge;
+        const bool timedOut = now - f.sentAt >= rto * static_cast<std::uint64_t>(std::min(f.sends, 4));
+        if (!fast && !timedOut) continue;
         if (tokens_ < kXferChunk) break;
         emit(seq);
         f.sentAt = now;
+        f.sacksAfter = 0;
         ++f.sends;
     }
     while (next_ < count && next_ < base_ + static_cast<std::uint32_t>(lim.window) && tokens_ >= kXferChunk) {
@@ -302,13 +307,22 @@ void ChunkSender::onAck(const XferAck& a, std::uint64_t now) {
         ++base_;
         progress = true;
     }
+    std::uint32_t maxNewSack = 0;
     for (int i = 0; i < 256; ++i) {
         if (!((a.bits[static_cast<std::size_t>(i >> 3)] >> (i & 7)) & 1)) continue;
-        const auto it = flight_.find(a.base + 1 + static_cast<std::uint32_t>(i));
+        const std::uint32_t s = a.base + 1 + static_cast<std::uint32_t>(i);
+        const auto it = flight_.find(s);
         if (it == flight_.end() || it->second.acked) continue;
         sample(it->second);
         it->second.acked = true;
+        if (s > maxNewSack) maxNewSack = s;
         progress = true;
+    }
+    if (maxNewSack > 0) {
+        for (auto& [seq, f] : flight_) {
+            if (seq >= maxNewSack) break;
+            if (!f.acked && f.sacksAfter < 255) ++f.sacksAfter;
+        }
     }
     for (auto it = flight_.find(base_); it != flight_.end() && it->first == base_ && it->second.acked; it = flight_.find(base_)) {
         flight_.erase(it);

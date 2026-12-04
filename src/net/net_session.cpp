@@ -173,13 +173,12 @@ void NetSession::handleTick(LinkState& l, std::span<const std::uint8_t> d, std::
     const std::uint32_t theirTick = r.u32();
     const int reportRtt = r.u16(), reportJitter = r.u16(), reportPeer = r.u8();
     if (reportRtt != 0xffff && (reportPeer >= n || reportPeer == from)) throw SaveError("net: bad link report");
-    std::vector<std::uint32_t> theirHave(static_cast<std::size_t>(n)), theirLeft(static_cast<std::size_t>(n)),
-        theirChat(static_cast<std::size_t>(n));
-    for (auto& v : theirHave) v = r.u32();
-    for (auto& v : theirLeft) v = r.u32();
-    for (auto& v : theirChat) v = r.u32();
-    std::vector<std::uint32_t> theirResume(static_cast<std::size_t>(n));
-    for (auto& v : theirResume) v = r.u32();
+    if (n <= 0 || n > game::kMaxSides) throw SaveError("net: wrong player table");
+    std::array<std::uint32_t, game::kMaxSides> theirHave{}, theirLeft{}, theirChat{}, theirResume{};
+    for (int i = 0; i < n; ++i) theirHave[static_cast<std::size_t>(i)] = r.u32();
+    for (int i = 0; i < n; ++i) theirLeft[static_cast<std::size_t>(i)] = r.u32();
+    for (int i = 0; i < n; ++i) theirChat[static_cast<std::size_t>(i)] = r.u32();
+    for (int i = 0; i < n; ++i) theirResume[static_cast<std::size_t>(i)] = r.u32();
     const std::uint32_t theirDesync = r.u32();
     const int nh = r.u8();
     std::vector<std::pair<std::uint32_t, std::uint64_t>> hashes;
@@ -279,7 +278,15 @@ void NetSession::handleTick(LinkState& l, std::span<const std::uint8_t> d, std::
             ++have_[sp];
             advanced = true;
         }
-        if (advanced) newData_ = true;  // (passed on to the others)
+        if (advanced) {
+            // Wake only other links that actually need third-party bridging; never echo immediately back to `l`.
+            const std::uint32_t grace = std::max<std::uint32_t>(2u, delay_ / 2u);
+            for (LinkState& other : links_) {
+                if (other.link.player == l.link.player || other.link.player == g.player) continue;
+                if (other.ack[sp] < executedTick_ || have_[sp] > other.ack[sp] + grace || leftAt_[sp] != kNever)
+                    other.dirty = true;
+            }
+        }
     }
     for (auto& [p, idx, text] : lines) {
         const auto sp = static_cast<std::size_t>(p);
@@ -548,6 +555,13 @@ void NetSession::step(game::World& w) {
         std::uint64_t h;
         if ((executedTick_ / every) % 4 == 0) {
             game::SaveWriter snapshot;
+            if (snapshots_.size() >= kSnapshots) {
+                snapshot.data() = std::move(snapshots_.front().second);
+                snapshot.data().clear();
+                snapshots_.pop_front();
+            } else if (!hashScratch_.data().empty()) {
+                snapshot.data().reserve(hashScratch_.data().size());
+            }
             game::writeSyncAndSnapshot(w, hashScratch_, snapshot);
             snapshots_.emplace_back(executedTick_, std::move(snapshot.data()));
             lastSnapshotMs_ = elapsedMs(begin);  // shared serialization of both views
@@ -591,9 +605,11 @@ bool NetSession::peersHave(std::uint32_t tick) const {
 
 // --- sending -------------------------------------------------------------------------------
 
-std::vector<std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint64_t now) const {
+std::span<const std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint64_t now) const {
     const int n = players();
-    SaveWriter w;
+    SaveWriter& w = pktScratch_;
+    w.data().clear();
+    if (w.data().capacity() < kBudget + 256) w.data().reserve(kBudget + 256);
     w.u32(kNetMagic);
     w.u8(static_cast<std::uint8_t>(MsgType::Tick));
     w.u8(static_cast<std::uint8_t>(cfg_.localPlayer));
@@ -625,22 +641,26 @@ std::vector<std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint6
     w.u32(desyncTick_);
     // Our last few sync hashes (redundant: one lost packet must not lose a check).
     {
-        std::vector<std::pair<std::uint32_t, std::uint64_t>> hs;
-        for (auto it = localHashes_.rbegin(); it != localHashes_.rend() && hs.size() < 4; ++it) hs.emplace_back(it->first, it->second);
-        w.u8(static_cast<std::uint8_t>(hs.size()));
-        for (const auto& [t, h] : hs) {
-            w.u32(t);
-            w.u64(h);
+        std::array<std::pair<std::uint32_t, std::uint64_t>, 4> hs;
+        std::size_t nhs = 0;
+        for (auto it = localHashes_.rbegin(); it != localHashes_.rend() && nhs < hs.size(); ++it) hs[nhs++] = {it->first, it->second};
+        w.u8(static_cast<std::uint8_t>(nhs));
+        for (std::size_t i = 0; i < nhs; ++i) {
+            w.u32(hs[i].first);
+            w.u64(hs[i].second);
         }
     }
-    // Every batch the neighbour lacks (of every player but its own), up to the budget.
+    // Every batch the neighbour lacks (our own always; third-party only when its direct link looks behind/stalled
+    // or the player left), up to the budget.
     const std::size_t countAt = w.data().size();
     w.u16(0);
     int nb = 0;
     bool full = false;
+    const std::uint32_t grace = std::max<std::uint32_t>(2u, delay_ / 2u);
     for (int p = 0; p < n && !full; ++p) {
         const auto sp = static_cast<std::size_t>(p);
         if (p == l.link.player) continue;
+        if (p != cfg_.localPlayer && leftAt_[sp] == kNever && l.ack[sp] >= executedTick_ && have_[sp] <= l.ack[sp] + grace) continue;
         std::size_t sent = 0;
         for (auto it = batches_[sp].upper_bound(l.ack[sp]); it != batches_[sp].end() && it->first <= have_[sp]; ++it) {
             if (sent >= kMaxBatchesPerPlayer || it->second.orders.size() > 0xFFFF) break;
@@ -680,20 +700,21 @@ std::vector<std::uint8_t> NetSession::buildPacket(const LinkState& l, std::uint6
     w.data()[countAt + 1] = static_cast<std::uint8_t>(nb >> 8);
     // Chat lines it lacks (a few per datagram).
     {
-        std::vector<std::tuple<int, std::uint32_t, const std::string*>> cs;
-        for (int p = 0; p < n; ++p) {
+        std::array<std::tuple<int, std::uint32_t, const std::string*>, 8> cs;
+        std::size_t ncs = 0;
+        for (int p = 0; p < n && ncs < cs.size(); ++p) {
             const auto sp = static_cast<std::size_t>(p);
             if (p == l.link.player) continue;
-            for (std::uint32_t i = l.chatAck[sp]; i < chat_[sp].size() && cs.size() < 8; ++i) cs.emplace_back(p, i + 1, &chat_[sp][i]);
+            for (std::uint32_t i = l.chatAck[sp]; i < chat_[sp].size() && ncs < cs.size(); ++i) cs[ncs++] = {p, i + 1, &chat_[sp][i]};
         }
-        w.u8(static_cast<std::uint8_t>(cs.size()));
-        for (const auto& [p, idx, text] : cs) {
-            w.u8(static_cast<std::uint8_t>(p));
-            w.u32(idx);
-            w.str(*text);
+        w.u8(static_cast<std::uint8_t>(ncs));
+        for (std::size_t i = 0; i < ncs; ++i) {
+            w.u8(static_cast<std::uint8_t>(std::get<0>(cs[i])));
+            w.u32(std::get<1>(cs[i]));
+            w.str(*std::get<2>(cs[i]));
         }
     }
-    return std::move(w.data());
+    return w.data();
 }
 
 void NetSession::flush(std::uint64_t now) {
@@ -728,12 +749,13 @@ void NetSession::flush(std::uint64_t now) {
         if (leftAt_[static_cast<std::size_t>(l.link.player)] != kNever && state_ != State::Leaving) {
             // A peer that left: tell it a few more times that we know (then silence).
             if (now - l.lastSent < 200) continue;
-        } else if (!newData_ && now - l.lastSent < kResendMs) {
+        } else if (!newData_ && !l.dirty && now - l.lastSent < kResendMs) {
             continue;
         }
         const auto pkt = buildPacket(l, now);
         t_.send(l.link.peer, pkt);
         l.lastSent = now;
+        l.dirty = false;
     }
     newData_ = false;
 }

@@ -775,7 +775,9 @@ void LobbyHost::poll(std::uint64_t now) {
                 p.xfer = m.row.xfer;
                 p.xferPct = m.row.xferPct;
                 refreshContent();
-                bool any = p.xfer != before.xfer || p.xferPct != before.xferPct || p.files != before.files || p.content != before.content || p.contentFor != before.contentFor || p.name != before.name || p.house != before.house || p.color != before.color || p.customRgb != before.customRgb || p.team != before.team ||
+                // Coalesce xferPct-only progress updates into the periodic kStateEveryMs broadcast
+                // instead of flooding full LobbyState packets to every client on every 1% step.
+                bool any = p.xfer != before.xfer || p.files != before.files || p.content != before.content || p.contentFor != before.contentFor || p.name != before.name || p.house != before.house || p.color != before.color || p.customRgb != before.customRgb || p.team != before.team ||
                            p.spawn != before.spawn || p.ready != before.ready || p.seat != before.seat || p.haveSave != before.haveSave || p.briefDone != before.briefDone || p.movieDone != before.movieDone;
                 for (std::size_t i = 0; i < m.chat.size(); ++i) {
                     const std::uint32_t idx = m.chatBase + static_cast<std::uint32_t>(i);

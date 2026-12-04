@@ -116,6 +116,7 @@ private:
         std::uint64_t sentAt = 0;
         int sends = 0;
         bool acked = false;
+        std::uint8_t sacksAfter = 0;  // distinct higher-seq SACKs seen since last send (3 -> fast retransmit)
     };
     std::map<std::uint32_t, Flight> flight_;  // seq -> state, for base_ <= seq < next_
     double tokens_ = 0;

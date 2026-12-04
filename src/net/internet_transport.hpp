@@ -127,7 +127,7 @@ private:
     void probe(Peer& p, bool viaRelay);
     int peerOfMember(std::uint8_t member, bool create);
     void learn(int peer, const opend2k::MemberInfo& info);
-    std::vector<opend2k::Endpoint> localCandidates() const;
+    const std::vector<opend2k::Endpoint>& localCandidates();
     void fail(const std::string& why);
 
     opend2k::UdpSocket sock_;
@@ -145,6 +145,8 @@ private:
     std::uint64_t started_ = 0, lastServerSend_ = 0, lastServerHeard_ = 0, lastService_ = 0;
     std::vector<Peer> peers_;
     std::uint64_t relayedBytes_ = 0, directBytes_ = 0;
+    std::vector<opend2k::Endpoint> localCandidatesCache_;
+    std::uint64_t localCandidatesAt_ = 0;
     std::vector<std::uint8_t> buf_;
 };
 
