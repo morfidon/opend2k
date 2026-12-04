@@ -215,6 +215,12 @@ private:
     void drawPipRow(float x, float y, float w, float h, int filled, int n, float z);
     void drawBar(float x, float y, float w, float h, float frac, float trailFrac = 0.0f);
     HealthTrailCache healthTrail_;
+    struct SelectSnap {
+        Uint64 sinceMs = 0;
+        std::uint32_t seenFrame = 0;
+    };
+    std::unordered_map<std::uint64_t, SelectSnap> selectSnaps_;
+    std::uint32_t selectSnapFrame_ = 0;
     void drawClassicUnitSelection(const game::World& w, const game::Unit& u, const Camera& cam);
     void drawClassicBuildingSelection(const game::World& w, const game::Building& b, const Sprite* main,
                                       const Camera& cam);

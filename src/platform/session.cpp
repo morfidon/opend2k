@@ -4853,6 +4853,37 @@ void Session::renderFrame(Ui& ui) {
     if (leftDown_ && (std::abs(mouseX_ - leftX_) > 3 || std::abs(mouseY_ - leftY_) > 3)) {
         const SDL_FRect box{std::min(leftX_, mouseX_), std::min(leftY_, mouseY_), std::abs(mouseX_ - leftX_),
                             std::abs(mouseY_ - leftY_)};
+        // Live preview highlight on own units inside the drag box before mouse release (Enhanced / 3D).
+        if (!classic && playerSide_ >= 0 && playerSide_ < int(world.sides().size())) {
+            const auto& me = world.sides()[std::size_t(playerSide_)];
+            SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(r_, 140, 255, 165, 210);
+            for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
+                const auto& u = me.units[std::size_t(i)];
+                if (!u.alive || u.selected || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded))
+                    continue;
+                const float wx = float(game::fixToPixel(u.posX));
+                const float wy = float(game::fixToPixel(u.posY - u.posZ));
+                float sx = 0, sy = 0;
+                if (view3d()) {
+                    if (!view3d()->worldToScreen(wx, wy, 0, sx, sy)) continue;
+                } else {
+                    sx = (wx - cam_.x) * cam_.zoom;
+                    sy = (wy - cam_.y) * cam_.zoom;
+                }
+                if (sx < box.x || sx > box.x + box.w || sy < box.y || sy > box.y + box.h) continue;
+                const auto& ut = data_->templates.bin.units[u.type];
+                const float r = (ut.isInfantry ? 9.0f : 14.0f) * (view3d() ? 1.0f : cam_.zoom);
+                const float len = std::clamp(r * 0.45f, 3.0f, 8.0f);
+                const float xs[2] = {sx - r, sx + r}, ys[2] = {sy - r, sy + r};
+                for (float x : xs)
+                    for (float y : ys) {
+                        const float dx = x < sx ? 1.f : -1.f, dy = y < sy ? 1.f : -1.f;
+                        SDL_RenderLine(r_, x, y, x + dx * len, y);
+                        SDL_RenderLine(r_, x, y, x, y + dy * len);
+                    }
+            }
+        }
         SDL_SetRenderDrawColor(r_, 255, 255, 255, 40);
         SDL_RenderFillRect(r_, &box);
         SDL_SetRenderDrawColor(r_, 255, 255, 255, 220);

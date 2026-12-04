@@ -242,6 +242,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
     }
 
     healthTrail_.beginFrame(SDL_GetTicks());
+    ++selectSnapFrame_;
     // Pass B (AddToDisplayList 0x42aa90): buildings and ground units sorted by anchor Y.
     // Insertion order is side 0..7, per side buildings then units; an entry is inserted
     // *before* existing entries with an equal key, i.e. ties resolve latest-first.
@@ -518,6 +519,12 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
     if (!classicSelection || allHealthBarsHeld || repairHealthBars) {
         FrameProbe::Scope ps("hpBars");
         drawHealthBars(w, cam);
+    }
+    if ((selectSnapFrame_ & 63u) == 0u && selectSnaps_.size() > 32) {
+        for (auto it = selectSnaps_.begin(); it != selectSnaps_.end();) {
+            if (selectSnapFrame_ - it->second.seenFrame > 60u) it = selectSnaps_.erase(it);
+            else ++it;
+        }
     }
     bool stormBeyond = false;  // the Sandstorm shroud filled the view beyond the map's edges too
     if (showShroud) {
@@ -2580,9 +2587,19 @@ void MapRenderer::drawSelection(const game::World& w, const game::Unit& unit, co
     const float cx = std::round(bx * zoom - std::round(cam.x * zoom));
     const float cy = std::round(by * zoom - std::round(cam.y * zoom));
     const float z = std::round(std::clamp(std::sqrt(zoom), 1.0f, 2.0f) * 2) / 2;  // 1, 1.5 or 2
-    const float h = std::round(half * zoom), len = std::round(4 * z);
+    // Brief bracket snap-in (~120 ms) when a unit first becomes selected.
+    const Uint64 nowMs = SDL_GetTicks();
+    const std::uint64_t key = HealthTrailCache::unitKey(unit.side, unit.index, unit.bornTick);
+    auto [sit, inserted] = selectSnaps_.emplace(key, SelectSnap{nowMs, selectSnapFrame_});
+    if (!inserted && selectSnapFrame_ - sit->second.seenFrame > 2) sit->second.sinceMs = nowMs;
+    sit->second.seenFrame = selectSnapFrame_;
+    const float elapsed = float(nowMs >= sit->second.sinceMs ? nowMs - sit->second.sinceMs : 0);
+    const float snapT = std::clamp(elapsed / 120.0f, 0.0f, 1.0f);
+    const float snapExpand = (1.0f - snapT) * (1.0f - snapT) * 0.22f;
+    const float h = std::round(half * zoom), bh = std::round(half * zoom * (1.0f + snapExpand));
+    const float len = std::round(4 * z);
     SDL_SetRenderDrawColor(r_, 255, 255, 255, 230);
-    const float xs[2] = {cx - h, cx + h}, ys[2] = {cy - h, cy + h};
+    const float xs[2] = {cx - bh, cx + bh}, ys[2] = {cy - bh, cy + bh};
     for (float x : xs)
         for (float y : ys) {
             const float sx = x < cx ? 1.f : -1.f, sy = y < cy ? 1.f : -1.f;
