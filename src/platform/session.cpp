@@ -5730,11 +5730,30 @@ void Session::renderFrame(Ui& ui) {
     float mx = 12 * ppp_;
     if (phone_ && minimapArea_.w > 0) mx = minimapArea_.x + minimapArea_.w + 8 * ppp_;
     else if (phone_) mx = safe_.x + 8 * ppp_;
-    for (const auto& l : messageLog_) {
+    const Uint64 msgNowMs = SDL_GetTicks();
+    for (auto& l : messageLog_) {
         if (classic) break;  // drawn by the original UI
+        if (l.bornMs == 0) l.bornMs = msgNowMs;
+        const float inT = std::clamp(float(msgNowMs >= l.bornMs ? msgNowMs - l.bornMs : 0) / 180.0f, 0.0f, 1.0f);
+        const float eased = 1.0f - (1.0f - inT) * (1.0f - inT);
+        const float ticksLeft = l.until > world.gameTicks() ? float(l.until - world.gameTicks()) : 0.0f;
+        const float outT = std::clamp(ticksLeft / 30.0f, 0.0f, 1.0f);
+        const float alpha = std::min(eased, outT);
+        const float slideX = (1.0f - eased) * 18.0f * ppp_;
+        const float padX = 6.0f * ppp_, padY = 2.0f * ppp_;
+        const float tw = text_->width(l.text, ppp_), th = text_->height(ppp_);
+        if (skin_) {
+            const SDL_FRect bg{std::round(mx - slideX - padX), std::round(my - padY),
+                               std::round(tw + 2 * padX + 3.0f * ppp_), std::round(th + 2 * padY)};
+            skin_->fill(bg, render::Colour{18, 13, 9, Uint8(std::clamp(int(alpha * 175.0f), 0, 175))});
+            const render::Colour ac = skin_->accent();
+            skin_->fill({bg.x, bg.y, std::max(2.0f, 2.5f * ppp_), bg.h},
+                        render::Colour{ac.r, ac.g, ac.b, Uint8(std::clamp(int(alpha * 225.0f), 0, 225))});
+        }
         // One font pixel per window point (2x2 output pixels at Render resolution: Full on Retina).
-        text_->draw(l.text, mx, my, render::Colour{240, 225, 190, 255}, ppp_);
-        my += text_->height(ppp_) + 3 * ppp_;
+        text_->draw(l.text, mx - slideX + 2.0f * ppp_, my,
+                    render::Colour{240, 225, 190, Uint8(std::clamp(int(alpha * 255.0f), 0, 255))}, ppp_);
+        my += th + 6.0f * ppp_;
     }
     const auto end = myEndState();
     if (end != game::GameEnd::None) {

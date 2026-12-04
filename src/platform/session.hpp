@@ -646,7 +646,11 @@ private:
         std::uint32_t mask = 0;
         Uint64 sinceMs = 0;
     } placementFlash_;
-    struct LogLine { std::string text; std::uint32_t until; };
+    struct LogLine {
+        std::string text;
+        std::uint32_t until;
+        Uint64 bornMs = 0;
+    };
     std::vector<LogLine> messageLog_;  // mission messages, shown ~400 ticks like the original
     double tickAccumulator_ = 0;  // model ticks owed (fraction = interpolation alpha)
     Uint64 netWaitSinceNs_ = 0, netWaitTotalNs_ = 0;
