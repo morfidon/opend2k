@@ -370,6 +370,7 @@ void Session::createWorld() {
     radarAlarm_ = {};
     alertLog_.clear();
     killPopups_.clear();
+    promotions_.clear();
     if (minimap_) minimap_->resetZoom();
     camBookmarks_ = {};
     toastText_.clear();
@@ -4839,6 +4840,83 @@ void Session::drawVeteranChevrons(const game::World& world, const render::Camera
     }
 }
 
+// Not original (game/veterancy.cpp): when one of the player's units ranks up, a golden ring bursts out
+// from it, a column of light flickers up and its new chevrons rise over it with the rank's name, all in
+// ~1.4 s; the unit is followed while it lives.
+void Session::drawPromotions(const game::World& world, const render::Camera& cam) {
+    const Uint64 nowMs = SDL_GetTicks();
+    const std::uint32_t tick = world.gameTicks();
+    if (tick < lastPromotionTick_) lastPromotionTick_ = tick;
+    for (const game::PromotionEvent& p : world.promotionEvents()) {
+        if (p.tick <= lastPromotionTick_ || p.tick > tick || p.side != playerSide_) continue;
+        if (promotions_.size() >= 12) promotions_.erase(promotions_.begin());
+        promotions_.push_back({p.unit, p.rank, float(p.x), float(p.y), nowMs});
+    }
+    lastPromotionTick_ = tick;
+    std::erase_if(promotions_, [&](const Promotion& p) { return nowMs - p.ms > 1400; });
+    if (classicUi() || !skin_ || promotions_.empty() || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
+    const auto& me = world.sides()[std::size_t(playerSide_)];
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    for (Promotion& p : promotions_) {
+        if (p.unit >= 0 && p.unit < int(me.units.size()) && me.links[std::size_t(p.unit)].kind == game::SlotKind::Unit) {
+            const auto& u = me.units[std::size_t(p.unit)];
+            if (u.alive && u.state != game::UnitState::Dead) {
+                p.x = float(game::fixToPixel(u.posX));
+                p.y = float(game::fixToPixel(u.posY));
+            }
+        }
+        float sx = 0, sy = 0;
+        if (view3d()) {
+            if (!view3d()->worldToScreen(p.x, p.y, 8.0f, sx, sy) || !std::isfinite(sx) || !std::isfinite(sy)) continue;
+        } else {
+            sx = (p.x - cam.x) * cam.zoom;
+            sy = (p.y - cam.y) * cam.zoom;
+        }
+        if (sx < -60 || sx > float(viewW_) + 60 || sy < -60 || sy > float(viewH_) + 60) continue;
+        const float t = float(nowMs - p.ms) / 1400.0f;
+        const float scale = view3d() ? 1.0f : cam.zoom;
+        // 1. the burst ring (first 45 %)
+        if (t < 0.45f) {
+            const float e = t / 0.45f, ease = 1.0f - (1.0f - e) * (1.0f - e);
+            const float rad = (6.0f + 22.0f * ease) * scale;
+            SDL_FPoint ring[33];
+            for (int k = 0; k <= 32; ++k) {
+                const float a = float(k) * 6.2831853f / 32;
+                ring[k] = {sx + std::cos(a) * rad, sy + std::sin(a) * rad * 0.6f};
+            }
+            SDL_SetRenderDrawColor(r_, 255, 226, 140, Uint8(std::clamp(int((1.0f - e) * 235.0f), 0, 255)));
+            SDL_RenderLines(r_, ring, 33);
+        }
+        // 2. the light column (flickers, fades by 60 %)
+        if (t < 0.6f) {
+            const float a = (1.0f - t / 0.6f) * (0.75f + 0.25f * std::sin(float(nowMs) * 0.05f));
+            const float hgt = 34.0f * scale, half = std::max(2.0f, 3.5f * scale);
+            const SDL_FRect col{std::round(sx - half), std::round(sy - hgt), std::round(2 * half), std::round(hgt)};
+            SDL_SetRenderDrawColor(r_, 255, 236, 170, Uint8(std::clamp(int(a * 120.0f), 0, 255)));
+            SDL_RenderFillRect(r_, &col);
+        }
+        // 3. the chevrons and the rank's name rising and fading
+        const float alpha = t < 0.7f ? 1.0f : std::clamp((1.0f - t) / 0.3f, 0.0f, 1.0f);
+        const float rise = skin_->px(28.0f) * (1.0f - (1.0f - t) * (1.0f - t));
+        const float cy = sy - skin_->px(24.0f) - rise;
+        const float w = std::max(5.0f, skin_->px(5.0f)), h = std::max(3.0f, skin_->px(2.8f)), gap = std::max(3.0f, skin_->px(2.4f));
+        for (int c = 0; c < p.rank; ++c) {
+            const float y = cy - float(c) * gap;
+            SDL_SetRenderDrawColor(r_, 255, 214, 96, Uint8(std::clamp(int(alpha * 255.0f), 0, 255)));
+            for (int o = 0; o < 2; ++o) {  // a two-pixel stroke
+                SDL_RenderLine(r_, sx - w, y - h + float(o), sx, y + float(o));
+                SDL_RenderLine(r_, sx, y + float(o), sx + w, y - h + float(o));
+            }
+        }
+        static const char* const kRanks[3] = {"Veteran", "Hardened", "Elite"};
+        const std::string name = render::tr(kRanks[std::clamp(p.rank, 1, 3) - 1]);
+        const float ts = skin_->ts() * 0.9f, tw = skin_->textW(name, ts, true);
+        const float ly = cy - float(p.rank) * gap - skin_->textH(ts) - skin_->px(2.0f);
+        skin_->label(name, std::round(sx - tw * 0.5f) + 1, std::round(ly) + 1, render::Colour{0, 0, 0, Uint8(std::clamp(int(alpha * 190.0f), 0, 255))}, ts, true);
+        skin_->label(name, std::round(sx - tw * 0.5f), std::round(ly), render::Colour{255, 226, 140, Uint8(std::clamp(int(alpha * 255.0f), 0, 255))}, ts, true);
+    }
+}
+
 void Session::drawStatusOverlays(const game::World& world, const render::Camera& cam) {
     if (classicUi() || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
     const Uint64 nowMs = SDL_GetTicks();
@@ -5892,6 +5970,7 @@ void Session::renderFrame(Ui& ui) {
     drawKillPopups(world, cam);
     drawWormWarnings(world, cam);
     drawVeteranChevrons(world, cam);
+    drawPromotions(world, cam);
     drawOffscreenThreat(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain

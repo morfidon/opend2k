@@ -351,6 +351,7 @@ private:
     void drawKillPopups(const game::World& world, const render::Camera& cam);  // "+1" over the player's killers
     void drawWormWarnings(const game::World& world, const render::Camera& cam);  // sand tremor under a hunted unit
     void drawVeteranChevrons(const game::World& world, const render::Camera& cam);  // rank marks (game/veterancy.cpp)
+    void drawPromotions(const game::World& world, const render::Camera& cam);  // the rank-up flash
     void drawIdleHarvesterBadge(const game::World& world);
     void drawSpecialStatusPill(const game::World& world);
     void drawIdleArmyBadge(const game::World& world);
@@ -749,6 +750,13 @@ private:
         int count = 1;
     };
     std::vector<KillPopup> killPopups_;
+    struct Promotion {  // not original: a ranked-up unit's flash (World::promotionEvents)
+        int unit = -1, rank = 1;
+        float x = 0, y = 0;
+        Uint64 ms = 0;
+    };
+    std::vector<Promotion> promotions_;
+    std::uint32_t lastPromotionTick_ = 0;
     std::uint32_t lastKillTick_ = 0;
     std::array<SDL_FRect, render::AlertLog::kMax> alertRows_{};  // drawn rows (screen), alertRowN_ of them
     std::array<int, render::AlertLog::kMax> alertRowRef_{};      // the alertLog_ entry of each row
