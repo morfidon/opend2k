@@ -90,7 +90,7 @@ private:
     void drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const game::QueueState& q, int house, UiSkin::Bezel st);
     void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f);
     void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st, float pop = 0.0f);
-    void drawPower(unsigned percent);
+    void drawPower(unsigned percent, float dt);
     void drawFooter(float mouseX, float mouseY);
     int arrowAt(float x, float y) const;
     SDL_FRect arrowRect(int i) const;
@@ -117,6 +117,7 @@ private:
     float scroll_[4] = {0, 0, 0, 0};
     float scrollTarget_[4] = {0, 0, 0, 0};
     float tabIndicatorX_ = -1.0f;
+    float shownPower_ = -1.0f;
     Uint64 lastDrawMs_ = 0;
     int clickPopKey_ = -1;
     Uint64 clickPopMs_ = 0;

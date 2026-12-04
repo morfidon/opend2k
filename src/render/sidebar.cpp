@@ -352,12 +352,29 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
     }
 }
 
-void Sidebar::drawPower(unsigned percent) {
+void Sidebar::drawPower(unsigned percent, float dt) {
     // The original's power bar (FUN_00425860): the bottom min(percent, 200) / 200 filled in red
-    // (< 51 %), yellow (< 100 %) or green; here a modern meter with a tick at 100 %.
-    const int pct = int(std::min(200u, percent));
-    const Colour c = pct < 51 ? Colour{230, 70, 50, 255} : pct < 100 ? Colour{240, 200, 60, 255} : Colour{90, 220, 90, 255};
-    skin_.meter(power_, pct / 200.0f, c, 0.5f);
+    // (< 51 %), yellow (< 100 %) or green; here a modern meter with a tick at 100 %,
+    // smoothly interpolated and gently pulsing when below 100 %.
+    const float target = float(std::min(200u, percent));
+    if (shownPower_ < 0.0f || dt <= 0.0f) {
+        shownPower_ = target;
+    } else {
+        const float alpha = 1.0f - std::exp(-dt / 0.08f);
+        shownPower_ += (target - shownPower_) * alpha;
+        if (std::abs(target - shownPower_) < 0.25f) shownPower_ = target;
+    }
+    const Colour c = shownPower_ < 51.0f ? Colour{230, 70, 50, 255}
+                   : shownPower_ < 100.0f ? Colour{240, 200, 60, 255}
+                                          : Colour{90, 220, 90, 255};
+    skin_.meter(power_, shownPower_ / 200.0f, c, 0.5f);
+    if (percent < 100) {
+        const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.008f);
+        const Colour warn = percent < 51 ? Colour{255, 80, 56, Uint8(70 + 145 * pulse)}
+                                         : Colour{255, 200, 64, Uint8(55 + 125 * pulse)};
+        const SDL_FRect halo{power_.x - 1.0f, power_.y - 1.0f, power_.w + 2.0f, power_.h + 2.0f};
+        skin_.outline(halo, warn, std::max(1.0f, skin_.px(1.0f)));
+    }
 }
 
 void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouseY) {
@@ -555,7 +572,7 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         std::remove_if(readyTracks_.begin(), readyTracks_.end(), [](const ReadyTrack& tr) { return !tr.seenThisFrame; }),
         readyTracks_.end());
     SDL_SetRenderClipRect(skin_.renderer(), nullptr);
-    drawPower(powerPercent);
+    drawPower(powerPercent, dt);
     // Scroll hint: a soft shadow at the tray edge that has more content beyond it.
     if (s > 0) for (int i = 0; i < 4; ++i) skin_.fill({inner.x, inner.y + i * k, inner.w, k}, Colour{0, 0, 0, Uint8(120 - 30 * i)});
     if (s + inner.h < contentH_ - 1)
