@@ -2701,6 +2701,8 @@ void Session::drawControlGroups() {
     std::array<Group, 10> groups{};
     const auto& owner = world_->sides()[playerSide_];
     const auto& T = world_->rules().templates->bin;
+    const Uint64 nowMs = SDL_GetTicks();
+    std::vector<GroupUnitSample> curUnits;
     int selected = 0;
     for (int i = owner.firstUnit; i != -1; i = owner.nextObject(i)) {
         const auto& u = owner.units[i];
@@ -2714,12 +2716,32 @@ void Session::drawControlGroups() {
         g.selected += u.selected;
         g.hp += std::max(0, int(u.health));
         g.hpMax += std::max(1, int(T.units[u.type].hitPoints));
+        curUnits.push_back({i, group, u.bornTick, int(u.health)});
     }
+    if (groupTrackSide_ != playerSide_) {
+        groupTrackSide_ = playerSide_;
+        groupTrackedUnits_.clear();
+        groupHitMs_.fill(0);
+    } else {
+        for (const auto& prev : groupTrackedUnits_) {
+            if (prev.group < 1 || prev.group > 10) continue;
+            auto curIt = std::find_if(curUnits.begin(), curUnits.end(), [&](const GroupUnitSample& c) {
+                return c.index == prev.index && c.bornTick == prev.bornTick;
+            });
+            if (curIt != curUnits.end()) {
+                if (curIt->group == prev.group && curIt->health < prev.health) groupHitMs_[prev.group - 1] = nowMs;
+            } else if (prev.index >= 0 && prev.index < int(owner.units.size())) {
+                const auto& u = owner.units[std::size_t(prev.index)];
+                const bool died = !u.alive || u.bornTick != prev.bornTick || u.state == game::UnitState::Dead;
+                if (died) groupHitMs_[prev.group - 1] = nowMs;
+            }
+        }
+    }
+    groupTrackedUnits_ = std::move(curUnits);
     if (selected)
         for (int i = owner.firstBuilding; i != -1; i = owner.nextObject(i))
             if (owner.buildings[i].selected) { ++selected; break; }
 
-    const Uint64 nowMs = SDL_GetTicks();
     const float pad = skin_->px(4), width = skin_->px(43), height = skin_->px(26);
     const int columns = std::max(1, int((viewW_ - pad) / (width + pad)));
     int slot = 0;
@@ -2730,20 +2752,28 @@ void Session::drawControlGroups() {
             groupLastHp_[i] = 0;
             continue;
         }
-        if (groupLastCount_[i] > 0 && (g.hp < groupLastHp_[i] || g.count < groupLastCount_[i]))
-            groupHitMs_[i] = nowMs;
         groupLastCount_[i] = g.count;
         groupLastHp_[i] = g.hp;
 
         auto& rect = groupCards_[i];
         rect = {pad + (slot % columns) * (width + pad), outH_ - (1 + slot / columns) * (height + pad), width, height};
         ++slot;
+        // Brief golden scale-pop + sheen when this group is assigned (Ctrl+N) or recalled (N).
+        float gpop = 0.0f;
+        if (groupFlashGrp_ == i + 1 && groupFlashMs_ > 0 && nowMs >= groupFlashMs_ && nowMs - groupFlashMs_ < 240) {
+            gpop = std::sin((float(nowMs - groupFlashMs_) / 240.0f) * 3.14159265f);
+        }
+        SDL_FRect drawRc = rect;
+        if (gpop > 0.0f) {
+            const float ex = skin_->px(2.0f) * gpop;
+            drawRc = {rect.x - ex, rect.y - ex, rect.w + 2.0f * ex, rect.h + 2.0f * ex};
+        }
         const bool active = selected == g.count && g.selected == g.count;
         const auto state = active ? render::UiSkin::Bezel::Lit : render::UiSkin::Bezel::Normal;
-        skin_->bezelUnder(rect, state);
-        const auto inner = skin_->bezelInner(rect);
+        skin_->bezelUnder(drawRc, state);
+        const auto inner = skin_->bezelInner(drawRc);
         skin_->sprite(iconSprites_->get(data_->templates.firstUnitIconFrame + g.type, owner.house), inner);
-        skin_->bezelOver(rect, state);
+        skin_->bezelOver(drawRc, state);
         // Slim average HP bar along the bottom edge of the group card.
         if (g.hpMax > 0) {
             const float frac = std::clamp(float(double(g.hp) / double(g.hpMax)), 0.0f, 1.0f);
@@ -2763,11 +2793,17 @@ void Session::drawControlGroups() {
         };
         badge(std::to_string((i + 1) % 10), true);
         badge(std::to_string(g.count), false);
-        if (active) skin_->outline(rect, render::UiSkin::kGold, skin_->px(1.5f));
+        if (active) skin_->outline(drawRc, render::UiSkin::kGold, skin_->px(1.5f));
+        if (gpop > 0.0f) {
+            skin_->fill(inner, render::Colour{255, 232, 145, Uint8(std::clamp(int(gpop * 80.0f), 0, 80))});
+            skin_->outline(drawRc, render::Colour{255, 236, 155, Uint8(std::clamp(int(gpop * 245.0f), 0, 245))},
+                           std::max(1.5f, skin_->px(1.8f)));
+        }
         if (groupHitMs_[i] > 0 && nowMs >= groupHitMs_[i] && nowMs - groupHitMs_[i] < 2400) {
             const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * 0.015f);
             const float fade = 1.0f - float(nowMs - groupHitMs_[i]) / 2400.0f;
-            skin_->outline(rect, render::Colour{255, 72, 52, Uint8(std::clamp(int((120 + 135 * pulse) * fade), 0, 255))},
+            skin_->fill(inner, render::Colour{255, 48, 36, Uint8(std::clamp(int((28.0f + 42.0f * pulse) * fade), 0, 80))});
+            skin_->outline(drawRc, render::Colour{255, 72, 52, Uint8(std::clamp(int((120 + 135 * pulse) * fade), 0, 255))},
                            std::max(1.5f, skin_->px(1.8f)));
         }
     }
@@ -2779,6 +2815,7 @@ void Session::controlGroup(int grp, bool assign) {
     if (assign) {
         groupLastCount_.fill(0);
         groupLastHp_.fill(0);
+        groupTrackedUnits_.clear();
         if (grp >= 1 && grp <= 10) groupHitMs_[grp - 1] = 0;
         groups_.assign(*world_, playerSide_, grp);
         return;

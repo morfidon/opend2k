@@ -659,6 +659,14 @@ private:
     int placingType_ = -1;  // building type being placed (cursor footprint), -1 = none
     int groupFlashGrp_ = -1;
     Uint64 groupFlashMs_ = 0;
+    int groupTrackSide_ = -1;
+    struct GroupUnitSample {
+        int index = -1;
+        int group = 0;  // 1..10
+        std::uint32_t bornTick = 0;
+        int health = 0;
+    };
+    std::vector<GroupUnitSample> groupTrackedUnits_;
     std::array<std::int64_t, 10> groupLastHp_{};
     std::array<int, 10> groupLastCount_{};
     std::array<Uint64, 10> groupHitMs_{};
