@@ -589,6 +589,9 @@ bool Ui::toggle(const SDL_FRect& r, const std::string& label, bool& value) {
     if (focused && horiz_) { hit = true; horiz_ = 0; }
     if (hit) {
         value = !value;
+        toggleAnimId_ = id;
+        toggleAnimMs_ = SDL_GetTicks();
+        toggleAnimToOn_ = value;
         ++clicks_;
     }
     if (focused || hover) fill(r, Colour{255, 200, 120, 22});
@@ -607,10 +610,25 @@ bool Ui::toggle(const SDL_FRect& r, const std::string& label, bool& value) {
     const float room = showWord ? labelRoom : track.x - 8 * s - (r.x + 10 * s);
     text(ellipsize(label, std::max(0.f, room), s), r.x + 10 * s,
          r.y + (r.h - textHeight(s)) / 2, theme::kText, s);
-    gradient(track, value ? Colour{190, 120, 40, 255} : Colour{50, 42, 36, 255},
-             value ? Colour{130, 76, 22, 255} : Colour{34, 28, 24, 255});
-    outline(track, Colour{0, 0, 0, 200});
-    const SDL_FRect knob{value ? track.x + track.w - sh + 2 : track.x + 2, track.y + 2, sh - 4, sh - 4};
+    // Smooth 120 ms knob slide & track color blend when toggled.
+    float knobPos = value ? 1.0f : 0.0f;
+    float flash = 0.0f;
+    if (toggleAnimId_ == id && toggleAnimMs_ > 0) {
+        const Uint64 nowMs = SDL_GetTicks();
+        if (nowMs >= toggleAnimMs_ && nowMs - toggleAnimMs_ < 120) {
+            const float u = float(nowMs - toggleAnimMs_) / 120.0f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u);
+            knobPos = toggleAnimToOn_ ? ease : (1.0f - ease);
+            flash = std::sin(u * 3.14159265f);
+        }
+    }
+    const Colour trackTop = mix(Colour{50, 42, 36, 255}, Colour{190, 120, 40, 255}, knobPos);
+    const Colour trackBot = mix(Colour{34, 28, 24, 255}, Colour{130, 76, 22, 255}, knobPos);
+    gradient(track, trackTop, trackBot);
+    outline(track, flash > 0.0f ? Colour{255, 224, 140, static_cast<unsigned char>(std::clamp(int(180 + 75 * flash), 0, 255))}
+                                : Colour{0, 0, 0, 200});
+    const float knobX = track.x + 2.0f + (track.w - sh) * knobPos;
+    const SDL_FRect knob{knobX, track.y + 2, sh - 4, sh - 4};
     gradient(knob, Colour{250, 236, 210, 255}, Colour{190, 170, 140, 255});
     if (showWord) text(value ? onText : offText, track.x - 8 * s, r.y + (r.h - textHeight(s)) / 2, value ? theme::kAccent : theme::kDim, s,
          Align::Right);
@@ -655,9 +673,18 @@ bool Ui::sliderImpl(const SDL_FRect& r, const std::string& label, float& value, 
          r.y + (r.h - textHeight(s)) / 2, theme::kText, s);
     fill(track, Colour{30, 24, 20, 255});
     outline(track, Colour{0, 0, 0, 200});
+    const bool dragging = dragId_ == id && mouseDown_;
     gradient({track.x, track.y, track.w * value, track.h}, Colour{230, 160, 60, 255}, Colour{160, 96, 30, 255});
-    const float kx = track.x + track.w * value, kh = 16 * s;
-    const SDL_FRect knob{kx - 4 * s, r.y + (r.h - kh) / 2, 8 * s, kh};
+    if (dragging || hover)
+        fill({track.x, track.y, track.w * value, std::max(1.0f, track.h * 0.35f)}, Colour{255, 230, 165, dragging ? Uint8(110) : Uint8(55)});
+    const float kx = track.x + track.w * value, kh = (dragging ? 18.0f : 16.0f) * s;
+    const float kw = (dragging ? 9.5f : 8.0f) * s;
+    const SDL_FRect knob{kx - kw * 0.5f, r.y + (r.h - kh) / 2, kw, kh};
+    if (dragging || hover || focused) {
+        const float glow = dragging ? 2.5f * s : 1.5f * s;
+        outline({knob.x - glow, knob.y - glow, knob.w + 2 * glow, knob.h + 2 * glow},
+                Colour{255, 215, 120, dragging ? Uint8(210) : Uint8(115)}, std::max(1.0f, s));
+    }
     gradient(knob, Colour{250, 236, 210, 255}, Colour{190, 170, 140, 255});
     outline(knob, Colour{0, 0, 0, 200});
     text(valueText, r.x + r.w - 10 * s, r.y + (r.h - textHeight(s)) / 2, theme::kAccent, s, Align::Right);
@@ -771,15 +798,42 @@ int Ui::list(const SDL_FRect& r, const std::vector<ListRow>& rows, int& selected
     const SDL_Rect clip{int(r.x), int(r.y), int(r.w), int(r.h)};
     SDL_SetRenderClipRect(r_, &clip);
     const float sbW = maxScroll > 0 ? 6 * bodyScale : 0;
+    // Smooth selection bar glide between rows in the active list.
+    float glideRow = float(selected);
+    if (selected >= 0 && selected < n) {
+        const Uint64 nowMs = SDL_GetTicks();
+        if (listGlideId_ != id || listGlideRow_ < 0.0f || nowMs < listGlideMs_ || nowMs - listGlideMs_ > 250) {
+            listGlideId_ = id;
+            listGlideRow_ = float(selected);
+        } else {
+            const float dt = std::clamp(float(nowMs - listGlideMs_) * 0.001f, 0.0f, 0.05f);
+            const float alpha = 1.0f - std::exp(-dt / 0.038f);
+            listGlideRow_ += (float(selected) - listGlideRow_) * alpha;
+            if (std::abs(float(selected) - listGlideRow_) < 0.01f) listGlideRow_ = float(selected);
+        }
+        listGlideMs_ = nowMs;
+        glideRow = listGlideRow_;
+    }
     for (int i = int(scroll / rowH); i < n; ++i) {
         const float y = r.y + i * rowH - scroll;
         if (y > r.y + r.h) break;
         const SDL_FRect rr{r.x, y, r.w - sbW, rowH};
         const bool sel = i == selected;
         const bool rh = hover && my_ >= y && my_ < y + rowH;
-        if (sel) gradient(rr, Colour{150, 92, 30, focused ? Uint8(235) : Uint8(170)}, Colour{100, 58, 18, focused ? Uint8(235) : Uint8(170)});
-        else if (rh) fill(rr, Colour{255, 200, 120, 26});
-        else if (i % 2) fill(rr, Colour{255, 255, 255, 8});
+        if (!sel && rh) fill(rr, Colour{255, 200, 120, 26});
+        else if (!sel && i % 2) fill(rr, Colour{255, 255, 255, 8});
+    }
+    if (selected >= 0 && selected < n) {
+        const float gy = r.y + glideRow * rowH - scroll;
+        const SDL_FRect gr{r.x, gy, r.w - sbW, rowH};
+        gradient(gr, Colour{150, 92, 30, focused ? Uint8(235) : Uint8(170)}, Colour{100, 58, 18, focused ? Uint8(235) : Uint8(170)});
+        fill({gr.x, gr.y, std::max(2.0f, 2.5f * bodyScale), gr.h}, Colour{255, 215, 110, focused ? Uint8(245) : Uint8(170)});
+    }
+    for (int i = int(scroll / rowH); i < n; ++i) {
+        const float y = r.y + i * rowH - scroll;
+        if (y > r.y + r.h) break;
+        const SDL_FRect rr{r.x, y, r.w - sbW, rowH};
+        const bool sel = i == selected;
         const Colour tc = !rows[i].enabled ? theme::kDisabled : sel ? Colour{255, 244, 220, 255} : theme::kText;
         float detailW = rows[i].detail.empty() ? 0 : textWidth(rows[i].detail, s) + 16 * bodyScale;
         text(ellipsize(rows[i].text, rr.w - 20 * bodyScale - detailW, s), rr.x + 10 * bodyScale,

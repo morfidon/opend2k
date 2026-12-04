@@ -248,6 +248,12 @@ private:
     Uint64 hoverAnimMs_ = 0;
     int focusAnimId_ = -1;
     Uint64 focusAnimMs_ = 0;
+    int toggleAnimId_ = -1;
+    Uint64 toggleAnimMs_ = 0;
+    bool toggleAnimToOn_ = false;
+    int listGlideId_ = -1;
+    float listGlideRow_ = -1.0f;
+    Uint64 listGlideMs_ = 0;
 };
 
 }  // namespace d2k::platform
