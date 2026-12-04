@@ -183,10 +183,10 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
     const Uint64 now = SDL_GetTicks();
     const float dt = lastTopBarMs_ == 0 ? 0.0f : std::clamp(float(now >= lastTopBarMs_ ? now - lastTopBarMs_ : 0) * 0.001f, 0.0f, 0.05f);
     lastTopBarMs_ = now;
-    if (lastCreditsSide_ != side || shownCredits_ < 0.0f) {
+    if (lastCreditsSide_ != side || shownCredits_ < 0.0) {
         lastCreditsSide_ = side;
         lastCredits_ = actualCredits;
-        shownCredits_ = float(actualCredits);
+        shownCredits_ = double(actualCredits);
         pendingDelta_ = 0;
         pendingDeltaMs_ = now;
         creditPopups_.clear();
@@ -212,9 +212,9 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
             pendingDelta_ = 0;
         }
         if (dt > 0.0f) {
-            const float alpha = 1.0f - std::exp(-dt / 0.075f);
-            shownCredits_ += (float(actualCredits) - shownCredits_) * alpha;
-            if (std::abs(float(actualCredits) - shownCredits_) < 1.0f) shownCredits_ = float(actualCredits);
+            const double alpha = 1.0 - std::exp(-double(dt) / 0.075);
+            shownCredits_ += (double(actualCredits) - shownCredits_) * alpha;
+            if (std::abs(double(actualCredits) - shownCredits_) < 0.5) shownCredits_ = double(actualCredits);
         }
     }
 
@@ -236,10 +236,10 @@ void CommandPanel::drawTopBar(const game::World& w, int side, float mouseX, floa
     const int displayCredits = std::clamp(int(std::lround(shownCredits_)), 0, 9999999);
     const std::string cr = std::to_string(displayCredits);
     const float sc = skin_.ts() * 1.15f;
-    const float deltaSign = float(actualCredits) - shownCredits_;
-    const Colour numCol = deltaSign > 15.0f ? Colour{160, 245, 145, 255}
-                        : deltaSign < -15.0f ? Colour{255, 150, 120, 255}
-                                             : Colour{255, 214, 130, 255};
+    const double deltaSign = double(actualCredits) - shownCredits_;
+    const Colour numCol = deltaSign > 15.0 ? Colour{160, 245, 145, 255}
+                        : deltaSign < -15.0 ? Colour{255, 150, 120, 255}
+                                            : Colour{255, 214, 130, 255};
     skin_.label(cr, c.x + c.w - skin_.px(5) - skin_.textW(cr, sc, true), cy - skin_.textH(sc) / 2, numCol, sc, true);
 
     // Floating +/- credit popups beneath the credits box.

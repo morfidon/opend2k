@@ -56,21 +56,21 @@ void OrderFeedback::addOrderLines(const game::World& w, int side, float destX, f
     if (side < 0 || side >= int(w.sides().size())) return;
     const auto& s = w.sides()[std::size_t(side)];
     const Marker::Kind kind = attackGround ? Marker::AttackGround : attackMove ? Marker::AttackMove : Marker::Move;
-    std::vector<std::pair<float, float>> origins;
-    for (int i = s.firstUnit; i >= 0; i = s.nextObject(i)) {
-        const auto& u = s.units[std::size_t(i)];
-        if (!u.alive || !u.selected || u.state == game::UnitState::Dead) continue;
-        origins.emplace_back(float(game::fixToPixel(u.posX)), float(game::fixToPixel(u.posY)));
-    }
-    if (origins.empty()) return;
-    // Cap rendered lines to 12 evenly spaced units so large armies stay clean and readable.
+    // Sample only from units that actually receive the order (respects World::orderGroup unit limit).
+    const auto group = w.orderGroup(side);
+    if (group.empty()) return;
     constexpr std::size_t kMaxNew = 12;
-    const std::size_t stride = origins.size() > kMaxNew ? (origins.size() + kMaxNew - 1) / kMaxNew : 1;
-    for (std::size_t i = 0; i < origins.size(); i += stride) {
-        const float dx = destX - origins[i].first, dy = destY - origins[i].second;
+    const std::size_t stride = group.size() > kMaxNew ? (group.size() + kMaxNew - 1) / kMaxNew : 1;
+    for (std::size_t i = 0; i < group.size(); i += stride) {
+        const int idx = group[i];
+        if (idx < 0 || idx >= int(s.units.size())) continue;
+        const auto& u = s.units[std::size_t(idx)];
+        if (!u.alive || u.state == game::UnitState::Dead) continue;
+        const float ux = float(game::fixToPixel(u.posX)), uy = float(game::fixToPixel(u.posY));
+        const float dx = destX - ux, dy = destY - uy;
         if (dx * dx + dy * dy < 16.0f * 16.0f) continue;
         if (lines_.size() >= 24) lines_.erase(lines_.begin());
-        lines_.push_back({origins[i].first, origins[i].second, destX, destY, kind, 0.0f});
+        lines_.push_back({ux, uy, destX, destY, kind, 0.0f});
     }
 }
 
@@ -200,13 +200,39 @@ void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
     SDL_BlendMode prev;
     SDL_GetRenderDrawBlendMode(r, &prev);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    // Animated dashed directional order lines from selected units to their target.
+    // Animated dashed directional order lines from ordered units to their target.
+    int outW = 0, outH = 0;
+    SDL_GetCurrentRenderOutputSize(r, &outW, &outH);
+    const float clipMinX = -24.0f, clipMinY = -24.0f;
+    const float clipMaxX = float(std::max(1, outW)) + 24.0f, clipMaxY = float(std::max(1, outH)) + 24.0f;
+    auto clipSegment = [&](float x0, float y0, float x1, float y1, float& t0, float& t1) {
+        const float dx = x1 - x0, dy = y1 - y0;
+        t0 = 0.0f;
+        t1 = 1.0f;
+        auto clipEdge = [&](float p, float q) {
+            if (p == 0.0f) return q >= 0.0f;
+            const float u = q / p;
+            if (p < 0.0f) {
+                if (u > t1) return false;
+                if (u > t0) t0 = u;
+            } else {
+                if (u < t0) return false;
+                if (u < t1) t1 = u;
+            }
+            return true;
+        };
+        return clipEdge(-dx, x0 - clipMinX) && clipEdge(dx, clipMaxX - x0) &&
+               clipEdge(-dy, y0 - clipMinY) && clipEdge(dy, clipMaxY - y0);
+    };
     for (const OrderLine& l : lines_) {
         float sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
         if (!project(l.x0, l.y0, sx0, sy0) || !project(l.x1, l.y1, sx1, sy1)) continue;
+        if (!std::isfinite(sx0) || !std::isfinite(sy0) || !std::isfinite(sx1) || !std::isfinite(sy1)) continue;
         const float dx = sx1 - sx0, dy = sy1 - sy0;
         const float dist = std::hypot(dx, dy);
         if (dist < 10.0f) continue;
+        float ct0 = 0.0f, ct1 = 1.0f;
+        if (!clipSegment(sx0, sy0, sx1, sy1, ct0, ct1) || ct1 <= ct0) continue;
         const float t = std::clamp(l.age / kLineLife, 0.0f, 1.0f);
         const float fade = t < 0.2f ? (t / 0.2f) : (1.0f - (t - 0.2f) / 0.8f);
         const Uint8 a = Uint8(std::clamp(int(fade * 165.0f), 0, 165));
@@ -217,17 +243,24 @@ void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
         if (l.kind == Marker::AttackGround) SDL_SetRenderDrawColor(r, 255, 84, 58, a);
         else if (l.kind == Marker::AttackMove) SDL_SetRenderDrawColor(r, 255, 152, 34, a);
         else SDL_SetRenderDrawColor(r, 118, 255, 118, a);
-        for (float d = phase; d < dist - 4.0f; d += period) {
-            const float d0 = std::max(0.0f, d);
-            const float d1 = std::min(dist - 4.0f, d + dash);
+        const float visStart = ct0 * dist;
+        const float visEnd = std::min(dist - 4.0f, ct1 * dist);
+        const float firstIdx = std::floor((visStart - phase) / period);
+        const float startD = std::max(0.0f, phase + firstIdx * period);
+        int steps = 0;
+        for (float d = startD; d < visEnd && steps < 256; d += period, ++steps) {
+            const float d0 = std::max(visStart, d);
+            const float d1 = std::min(visEnd, d + dash);
             if (d1 > d0) SDL_RenderLine(r, sx0 + ux * d0, sy0 + uy * d0, sx0 + ux * d1, sy0 + uy * d1);
         }
-        // Small chevron arrowhead near the destination.
-        const float tip = std::max(0.0f, dist - 6.0f);
-        const float ax = sx0 + ux * tip, ay = sy0 + uy * tip;
-        const float px = -uy, py = ux;
-        SDL_RenderLine(r, ax, ay, ax - ux * 6.0f + px * 4.0f, ay - uy * 6.0f + py * 4.0f);
-        SDL_RenderLine(r, ax, ay, ax - ux * 6.0f - px * 4.0f, ay - uy * 6.0f - py * 4.0f);
+        // Small chevron arrowhead near the destination (only when destination is visible).
+        if (ct1 >= 0.999f) {
+            const float tip = std::max(0.0f, dist - 6.0f);
+            const float ax = sx0 + ux * tip, ay = sy0 + uy * tip;
+            const float px = -uy, py = ux;
+            SDL_RenderLine(r, ax, ay, ax - ux * 6.0f + px * 4.0f, ay - uy * 6.0f + py * 4.0f);
+            SDL_RenderLine(r, ax, ay, ax - ux * 6.0f - px * 4.0f, ay - uy * 6.0f - py * 4.0f);
+        }
     }
     if (hoverLeft_ > 0) {  // the pointer over the land beyond the map: a faint red cross
         const float a = 0.5f * std::min(1.0f, hoverLeft_ / (kHoverLife * 0.6f));

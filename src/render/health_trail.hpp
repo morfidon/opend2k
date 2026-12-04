@@ -40,8 +40,13 @@ public:
         frac = std::clamp(frac, 0.0f, 1.0f);
         auto [it, inserted] = entries_.emplace(key, Entry{frac, 0, frame_});
         Entry& e = it->second;
+        const bool staleGap = !inserted && (frame_ - e.lastSeenFrame > 2u);
         e.lastSeenFrame = frame_;
-        if (inserted) return frac;
+        if (inserted || staleGap) {
+            e.shownFrac = frac;
+            e.holdUntilMs = 0;
+            return frac;
+        }
 
         if (frac >= e.shownFrac) {
             e.shownFrac = frac;

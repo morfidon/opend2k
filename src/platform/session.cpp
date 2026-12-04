@@ -1682,9 +1682,11 @@ int Session::sampleOf(const game::SoundEvent& ev) const {
 }
 
 void Session::playSoundEvents(const game::World& world) {
+    const game::SoundView view = soundView();
     if (!radarOn()) radarAlarm_ = {};
     else for (const auto& event : world.soundEvents()) {
         if (event.side == playerSide_ && event.house && event.spotX >= 0) {
+            if (event.onScreen && !view.contains(event.spotX, event.spotY)) continue;
             const std::string_view name(event.name);
             if (name == "UNDERATTACK")
                 radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Attack};
@@ -1693,7 +1695,6 @@ void Session::playSoundEvents(const game::World& world) {
         }
     }
     if (!out_->ok()) return;
-    const game::SoundView view = soundView();
     const int sfx = sfxVolume();
     for (const auto& ev : world.soundEvents()) {
         if (ev.side >= 0 && ev.side != world.viewSide()) continue;  // another player's speech / sounds
@@ -2935,11 +2936,15 @@ void Session::handleEvent(const SDL_Event& ev) {
                 mentatSpeech("CANTBUILD", true);
             } else if (e.button.button == SDL_BUTTON_LEFT) {
                 const auto [px, py] = placementTile(e.button.x, e.button.y);
-                if (world.canPlaceBuilding(side, placingType_, px, py) && world.orderPlaceBuilding(side, placingType_, px, py)) {
+                std::array<bool, 16> ok{};
+                if (world.canPlaceBuilding(side, placingType_, px, py, &ok) && world.orderPlaceBuilding(side, placingType_, px, py)) {
                     const auto& pt = data_->templates.bin.buildings[placingType_];
-                    const std::uint32_t mask =
+                    const std::uint32_t rawMask =
                         pt.specialBehavior == game::building_behaviour::kConcrete ? pt.tilesOccupiedSolid : pt.tilesOccupiedAll;
-                    placementFlash_ = {px, py, mask, SDL_GetTicks()};
+                    std::uint32_t appliedMask = 0;
+                    for (int i = 0; i < 16; ++i)
+                        if (((rawMask >> i) & 1) && ok[i]) appliedMask |= (1u << i);
+                    placementFlash_ = {px, std::max(1, py), appliedMask, SDL_GetTicks()};
                     placingType_ = -1;
                 } else
                     mentatSpeech("CANTBUILD", true);  // 0x4433a0 placement mode
@@ -4933,24 +4938,32 @@ void Session::renderFrame(Ui& ui) {
         const SDL_FRect box{std::min(leftX_, mouseX_), std::min(leftY_, mouseY_), std::abs(mouseX_ - leftX_),
                             std::abs(mouseY_ - leftY_)};
         // Live preview highlight on own units inside the drag box before mouse release (Enhanced / 3D).
+        // Matches originalBoxSelect's eligibility and hit-test rules (DrawnScope, 0x140/LeavingBuilding,
+        // unitInScreenBox in 3D, ground (posX, posY) in 2D).
         if (!classic && playerSide_ >= 0 && playerSide_ < int(world.sides().size())) {
+            const DrawnScope drawn(*this);
             const auto& me = world.sides()[std::size_t(playerSide_)];
+            const int wx0 = int(cam_.x + box.x / cam_.zoom), wx1 = int(cam_.x + (box.x + box.w) / cam_.zoom);
+            const int wy0 = int(cam_.y + box.y / cam_.zoom), wy1 = int(cam_.y + (box.y + box.h) / cam_.zoom);
             SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(r_, 140, 255, 165, 210);
             for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
                 const auto& u = me.units[std::size_t(i)];
                 if (!u.alive || u.selected || u.state == game::UnitState::Dead || (u.flags & game::unit_flags::kExcluded))
                     continue;
-                const float wx = float(game::fixToPixel(u.posX));
-                const float wy = float(game::fixToPixel(u.posY - u.posZ));
+                if ((u.state == game::UnitState::LeavingBuilding && u.posSteps == 0) || int(u.state) == 0x11) continue;
+                if (u.flags & 0x140) continue;
+                const int upx = game::fixToPixel(u.posX), upy = game::fixToPixel(u.posY);
                 float sx = 0, sy = 0;
                 if (view3d()) {
-                    if (!view3d()->worldToScreen(wx, wy, 0, sx, sy)) continue;
+                    if (!unitInScreenBox(u, leftX_, leftY_, mouseX_, mouseY_)) continue;
+                    const float uz = float(game::fixToPixel(u.posZ) & 0xff);
+                    if (!view3d()->worldToScreen(float(upx), float(upy), uz, sx, sy)) continue;
                 } else {
-                    sx = (wx - cam_.x) * cam_.zoom;
-                    sy = (wy - cam_.y) * cam_.zoom;
+                    if (!(wx0 < upx && upx < wx1 && wy0 < upy && upy < wy1)) continue;
+                    sx = (float(upx) - cam_.x) * cam_.zoom;
+                    sy = (float(upy) - cam_.y) * cam_.zoom;
                 }
-                if (sx < box.x || sx > box.x + box.w || sy < box.y || sy > box.y + box.h) continue;
                 const auto& ut = data_->templates.bin.units[u.type];
                 const float r = (ut.isInfantry ? 9.0f : 14.0f) * (view3d() ? 1.0f : cam_.zoom);
                 const float len = std::clamp(r * 0.45f, 3.0f, 8.0f);

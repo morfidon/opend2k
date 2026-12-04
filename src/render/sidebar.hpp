@@ -103,7 +103,6 @@ private:
     struct ReadyTrack {
         int key = -1;
         Uint64 sinceMs = 0;
-        bool seenThisFrame = false;
     };
 
     UiSkin& skin_;

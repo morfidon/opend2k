@@ -50,12 +50,11 @@ float Sidebar::readyFlashFor(int key, bool ready, Uint64 now) {
     if (!ready) return 0.0f;
     for (auto& tr : readyTracks_) {
         if (tr.key == key) {
-            tr.seenThisFrame = true;
             const float elapsed = float(now >= tr.sinceMs ? now - tr.sinceMs : 0);
             return elapsed < 450.0f ? (1.0f - elapsed / 450.0f) : 0.0f;
         }
     }
-    readyTracks_.push_back({key, now, true});
+    readyTracks_.push_back({key, now});
     return 1.0f;
 }
 
@@ -470,7 +469,20 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     const Uint64 now = SDL_GetTicks();
     const float dt = lastDrawMs_ == 0 ? 0.0f : std::clamp(float(now >= lastDrawMs_ ? now - lastDrawMs_ : 0) * 0.001f, 0.0f, 0.05f);
     lastDrawMs_ = now;
-    for (auto& tr : readyTracks_) tr.seenThisFrame = false;
+    // Prune READY tracks based on actual queue state rather than slot visibility so scrolling or
+    // switching tabs does not replay the completion flash.
+    {
+        const game::QueueState bq = w.buildingQueue(side);
+        const auto uqs = w.unitQueues(side);
+        readyTracks_.erase(
+            std::remove_if(readyTracks_.begin(), readyTracks_.end(), [&](const ReadyTrack& tr) {
+                if (bq.active && bq.ready && tr.key == itemAnimKey(Item::Building, bq.type)) return false;
+                for (const auto& q : uqs)
+                    if (q.active && q.ready && tr.key == itemAnimKey(Item::Unit, q.type)) return false;
+                return true;
+            }),
+            readyTracks_.end());
+    }
     const float k = skin_.k();
     footer_ = SDL_FRect{area.x, area.y + area.h - skin_.px(26), area.w, skin_.px(26)};
     // The column background is the command panel's; a fine groove separates the sections.
@@ -568,9 +580,6 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
                     std::round(skin_.lineH() + skin_.px(4))}, Colour{6, 5, 4, 220});
         skin_.label(msg, tx, ty, UiSkin::kDim);
     }
-    readyTracks_.erase(
-        std::remove_if(readyTracks_.begin(), readyTracks_.end(), [](const ReadyTrack& tr) { return !tr.seenThisFrame; }),
-        readyTracks_.end());
     SDL_SetRenderClipRect(skin_.renderer(), nullptr);
     drawPower(powerPercent, dt);
     // Scroll hint: a soft shadow at the tray edge that has more content beyond it.
