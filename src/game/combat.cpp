@@ -410,20 +410,19 @@ bool World::unitCloak(Unit& u) {
 bool World::enemyNearStealth(int x, int y, int side, int r) const {
     const int x0 = std::max(x - r, 0), y0 = std::max(y - r, 0);
     const int x1 = std::min(x + 1 + r, width_ - 1), y1 = std::min(y + 1 + r, height_ - 1);
-    bool found = false;
     for (int cy = y0; cy < y1; ++cy)
         for (int cx = x0; cx < x1; ++cx) {
             const std::uint32_t f = cell(cx, cy).flags;
             if (static_cast<int>(f & kOwnerMask) == (side & 0xff)) continue;
             if (f & kInfantryMask) {
-                found = true;
+                return true;
             } else if (f & kWall) {
                 int bs = 0, bi = 0;
                 const Building* b = buildingAt(cx, cy, bs, bi);
-                if (b && buildingTemplate(*b).primaryWeapon != -1) found = true;
+                if (b && buildingTemplate(*b).primaryWeapon != -1) return true;
             }
         }
-    return found;
+    return false;
 }
 
 // Unit_UpdateStealth 0x49f610 (UpdateUnit prologue): stealth units (flag 0x10) and units with
@@ -889,12 +888,19 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
         out = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::trunc(static_cast<double>(base) * ((r - d) / r))));
         return true;
     };
+    const int rInt = static_cast<int>(R);
     for (int vs = 0; vs < kMaxSides; ++vs) {
         Side& S = sides_[vs];
         if (!high) {
             for (int i = S.firstBuilding; i != -1; i = S.nextObject(i)) {
                 Building& b = S.buildings[i];
                 if (b.state == 17 || (b.flags & 6)) continue;
+                // Cheap AABB reject before 16-tile closestBuildingTileManhattan: if the entire building
+                // footprint lies >= R px away on either axis, amount() is guaranteed to return false.
+                if (b.tileX <= b.maxX && b.tileY <= b.maxY &&
+                    (px + rInt <= b.tileX * 32 || px - rInt >= (b.maxX + 1) * 32 ||
+                     py + rInt <= b.tileY * 32 || py - rInt >= (b.maxY + 1) * 32))
+                    continue;
                 const auto& bt = buildingTemplate(b);
                 int cx = 0, cy = 0;
                 closestBuildingTileManhattan(b, tx, ty, cx, cy);

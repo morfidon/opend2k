@@ -130,16 +130,20 @@ void Side::freeObject(int index) {
     case SlotKind::Explosion: first = &firstExplosion; last = &lastExplosion; break;
     default: return;
     }
+    const SlotKind kind = l.kind;
     if (l.prev == -1) *first = l.next;
     else links[l.prev].next = l.next;
     if (l.next == -1) *last = l.prev;
     else links[l.next].prev = l.prev;
     l = ObjectLink{};
-    // Zero wipe (alive = false; a homing bullet then reads PosX/PosY/state 0 like the original).
-    zeroWipe(units[index], index, id);
-    zeroWipe(buildings[index], index, id);
-    zeroWipe(bullets[index], index, id);
-    zeroWipe(explosions[index], index, id);
+    // Zero wipe only the freed kind's slot (the other 3 arrays are already zeroed since initPool / last free).
+    switch (kind) {
+    case SlotKind::Unit: zeroWipe(units[index], index, id); break;
+    case SlotKind::Building: zeroWipe(buildings[index], index, id); break;
+    case SlotKind::Bullet: zeroWipe(bullets[index], index, id); break;
+    case SlotKind::Explosion: zeroWipe(explosions[index], index, id); break;
+    default: break;
+    }
     freeList.push_back(index);
 }
 
@@ -316,10 +320,22 @@ const Unit* World::unitAt(int pixelX, int pixelY, int& sideOut, int& indexOut) c
 const Building* World::buildingAt(int tileX, int tileY, int& sideOut, int& indexOut) const {
     indexOut = kNoIndex;
     if (!inBounds(tileX, tileY)) return nullptr;
-    const std::uint32_t f = cell(tileX, tileY).flags;
+    const Cell& c = cell(tileX, tileY);
+    const std::uint32_t f = c.flags;
     if (!(f & kBuilding)) return nullptr;
     const int owner = static_cast<int>(f & kOwnerMask);
     const Side& s = sides_[owner];
+    // O(1) fast path via Cell::buildingIndex (falls back to list scan if unset/stale).
+    if (c.buildingSide == owner && c.buildingIndex >= 0 &&
+        static_cast<std::size_t>(c.buildingIndex) < s.buildings.size() &&
+        s.links[static_cast<std::size_t>(c.buildingIndex)].kind == SlotKind::Building) {
+        const Building& b = s.buildings[static_cast<std::size_t>(c.buildingIndex)];
+        if (buildingTemplate(b).specialBehavior != building_behaviour::kConcrete && buildingOccupiesTile(b, tileX, tileY)) {
+            sideOut = owner;
+            indexOut = c.buildingIndex;
+            return &b;
+        }
+    }
     for (int i = s.firstBuilding; i != -1; i = s.nextObject(i)) {
         const Building& b = s.buildings[i];
         if (buildingTemplate(b).specialBehavior == building_behaviour::kConcrete) continue;

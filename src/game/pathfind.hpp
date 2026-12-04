@@ -8,7 +8,9 @@
 // returned path in place, as the original does.
 
 #include <array>
-#include <functional>
+#include <cstddef>
+#include <cstring>
+#include <type_traits>
 
 namespace d2k::game {
 
@@ -19,8 +21,23 @@ struct PathPoint {
 
 enum PathStatus : int { kPathReached = 1, kPathTraceReached = 2, kPathEnclosed = 3, kPathFailed = 4 };
 
+// Lightweight owning SBO callable (replaces std::function to avoid heap/vtable overhead per tile check).
 // Cell test = CanUnitUseSquare(x, y, unit, side, mode) bound to a unit and mode.
-using Passable = std::function<bool(int x, int y)>;
+struct Passable {
+    bool (*fn)(const void*, int, int) = nullptr;
+    alignas(std::max_align_t) unsigned char storage[48]{};
+
+    template <class F, std::enable_if_t<!std::is_same_v<std::decay_t<F>, Passable>, int> = 0>
+    Passable(const F& f) noexcept
+        : fn([](const void* p, int x, int y) { return (*static_cast<const F*>(p))(x, y); }) {
+        static_assert(sizeof(F) <= sizeof(storage), "Passable callable exceeds inline SBO capacity");
+        static_assert(std::is_trivially_copyable_v<F>, "Passable callable must be trivially copyable");
+        static_assert(alignof(F) <= alignof(std::max_align_t), "Passable callable alignment too large");
+        std::memcpy(storage, &f, sizeof(F));
+    }
+
+    bool operator()(int x, int y) const { return fn(storage, x, y); }
+};
 
 struct PathResult {
     PathPoint* path = nullptr;  // into the finder's buffers

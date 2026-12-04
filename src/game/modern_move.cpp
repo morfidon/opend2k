@@ -256,10 +256,14 @@ bool World::modernAttackApproach(const Unit& u, int ex, int ey, int& ax, int& ay
         return o.state == u.state && o.enemySide == u.enemySide && o.enemyIndex == u.enemyIndex && isModernVehicle(o);
     };
     int n = 0;
+    int rank = 0;
+    bool seenSelf = false;
     std::int64_t sx = 0, sy = 0;
     for (int i = side.firstUnit; i != -1; i = side.nextObject(i)) {
+        if (i == u.index) seenSelf = true;
         const Unit& o = side.units[std::size_t(i)];
         if (!attacker(o)) continue;
+        if (!seenSelf) ++rank;
         ++n;
         sx += o.posX >> 16;
         sy += o.posY >> 16;
@@ -271,8 +275,6 @@ bool World::modernAttackApproach(const Unit& u, int ex, int ey, int& ax, int& ay
     // A fixed slot per attacker - its rank in the side's unit list - so the slots do not swap while
     // the group moves (ranking by the side of the approach line each one is on did: they wove into
     // one file again).
-    int rank = 0;
-    for (int i = side.firstUnit; i != -1 && i != u.index; i = side.nextObject(i)) rank += attacker(side.units[std::size_t(i)]);
     const int base = headingOf(toFix(static_cast<std::int32_t>(gx)), toFix(static_cast<std::int32_t>(gy)));
     // Arc step: 48 px at about the weapon range = 48 / (R * 32) radians = 48 * 65536 / (2 pi * R * 32)
     // heading units; the group centred on its bearing, at most 90 degrees off it.
@@ -559,20 +561,22 @@ bool World::modernMovingVehicleNear(const Unit& u) const {
 // kYield (the target and goalTile stay, so no re-plan replaces it). False when there is none.
 bool World::modernPullOver(Unit& u, const Unit& v) {
     constexpr int R = 8, D = 2 * R + 1;
-    // v's lane in whole px.
-    std::vector<std::pair<std::int64_t, std::int64_t>> lane;
-    lane.push_back({v.posX >> 16, v.posY >> 16});
-    for (int i = v.mm.wpIndex; i < v.mm.wpCount; ++i) lane.push_back({v.mm.wpX[i] * 32 + 16, v.mm.wpY[i] * 32 + 16});
-    if (lane.size() == 1) lane.push_back({u.posX >> 16, u.posY >> 16});
+    // v's lane in whole px (stack buffer: avoids per-call heap allocation).
+    std::array<std::pair<std::int64_t, std::int64_t>, kModernWaypoints + 4> lane{};
+    std::size_t laneSize = 0;
+    lane[laneSize++] = {v.posX >> 16, v.posY >> 16};
+    for (int i = v.mm.wpIndex; i < v.mm.wpCount && laneSize < lane.size(); ++i)
+        lane[laneSize++] = {v.mm.wpX[i] * 32 + 16, v.mm.wpY[i] * 32 + 16};
+    if (laneSize == 1) lane[laneSize++] = {u.posX >> 16, u.posY >> 16};
     {  // and on past us in v's direction (its plan may end short)
-        const auto& [lx, ly] = lane[lane.size() - 2];
-        const auto& [ex, ey] = lane.back();
+        const auto& [lx, ly] = lane[laneSize - 2];
+        const auto& [ex, ey] = lane[laneSize - 1];
         const std::int64_t ddx = ex - lx, ddy = ey - ly, len = std::max<std::int64_t>(1, std::max(std::llabs(ddx), std::llabs(ddy)));
-        if (lane.size() == 2) lane.push_back({ex + ddx * 64 / len, ey + ddy * 64 / len});
+        if (laneSize == 2) lane[laneSize++] = {ex + ddx * 64 / len, ey + ddy * 64 / len};
     }
     auto onLane = [&](int x, int y) {
         const std::int64_t px = x * 32 + 16, py = y * 32 + 16;
-        for (std::size_t k = 0; k + 1 < lane.size(); ++k) {
+        for (std::size_t k = 0; k + 1 < laneSize; ++k) {
             const std::int64_t ax = lane[k].first, ay = lane[k].second, bx = lane[k + 1].first, by = lane[k + 1].second;
             const std::int64_t ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
             std::int64_t qx = ax, qy = ay;
@@ -585,18 +589,21 @@ bool World::modernPullOver(Unit& u, const Unit& v) {
         }
         return false;
     };
-    const Side& side = sides_[u.side];
-    auto claimed = [&](int x, int y) {
-        for (int i = side.firstUnit; i != -1; i = side.nextObject(i)) {
-            const Unit& o = side.units[std::size_t(i)];
-            if (&o != &u && o.targetX == x && o.targetY == y && isModernVehicle(o)) return true;
-        }
-        return false;
-    };
     const int sx = u.blockFromX, sy = u.blockFromY;
+    auto idx = [&](int x, int y) { return (y - sy + R) * D + (x - sx + R); };
+    // Pre-mark cells claimed by friendly modern vehicles inside the local D x D window in a single O(N) pass.
+    std::array<std::uint8_t, D * D> claimedGrid{};
+    const Side& side = sides_[u.side];
+    for (int i = side.firstUnit; i != -1; i = side.nextObject(i)) {
+        const Unit& o = side.units[std::size_t(i)];
+        if (&o != &u && isModernVehicle(o) &&
+            std::abs(o.targetX - sx) <= R && std::abs(o.targetY - sy) <= R) {
+            claimedGrid[static_cast<std::size_t>(idx(o.targetX, o.targetY))] = 1;
+        }
+    }
+    auto claimed = [&](int x, int y) { return claimedGrid[static_cast<std::size_t>(idx(x, y))] != 0; };
     std::array<std::int16_t, D * D> from;
     from.fill(-2);
-    auto idx = [&](int x, int y) { return (y - sy + R) * D + (x - sx + R); };
     auto free = [&](int x, int y) {
         return std::abs(x - sx) <= R && std::abs(y - sy) <= R && modernStaticPass(x, y, u) && !(cell(x, y).flags & kAnyUnit);
     };
