@@ -2481,7 +2481,7 @@ bool Session::overUi(float x, float y) const {
     if (threatArrowRect_.w > 0 && x >= threatArrowRect_.x && y >= threatArrowRect_.y &&
         x < threatArrowRect_.x + threatArrowRect_.w && y < threatArrowRect_.y + threatArrowRect_.h)
         return true;
-    if (idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
+    if (!phone_ && !replay_ && idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
         x < idleHarvRect_.x + idleHarvRect_.w && y < idleHarvRect_.y + idleHarvRect_.h)
         return true;
     if (phone_) {
@@ -2587,11 +2587,9 @@ void Session::controlGroup(int grp, bool assign) {
     groupFlashGrp_ = grp;
     groupFlashMs_ = SDL_GetTicks();
     if (assign) {
-        if (grp >= 1 && grp <= 10) {
-            groupLastCount_[grp - 1] = 0;
-            groupLastHp_[grp - 1] = 0;
-            groupHitMs_[grp - 1] = 0;
-        }
+        groupLastCount_.fill(0);
+        groupLastHp_.fill(0);
+        if (grp >= 1 && grp <= 10) groupHitMs_[grp - 1] = 0;
         groups_.assign(*world_, playerSide_, grp);
         return;
     }
@@ -2882,17 +2880,19 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
-            if (button == SDL_BUTTON_LEFT && idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
+            if (button == SDL_BUTTON_LEFT && !phone_ && !replay_ && idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
                 x < idleHarvRect_.x + idleHarvRect_.w && y < idleHarvRect_.y + idleHarvRect_.h) {
                 auto& me = world.sides()[std::size_t(playerSide_)];
                 const auto& T = world.rules().templates->bin;
                 int first = -1, next = -1;
+                bool seenCursor = false;
                 for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
                     const auto& u = me.units[std::size_t(i)];
                     if (!u.alive || u.state != game::UnitState::Idle || (u.flags & game::unit_flags::kExcluded)) continue;
                     if (T.units[u.type].specialBehavior != game::behaviour::kHarvester) continue;
                     if (first < 0) first = i;
-                    if (i > idleHarvCursor_ && next < 0) next = i;
+                    if (seenCursor && next < 0) next = i;
+                    if (i == idleHarvCursor_) seenCursor = true;
                 }
                 const int pick = next >= 0 ? next : first;
                 if (pick >= 0) {
@@ -4439,8 +4439,16 @@ void Session::drawOffscreenThreat(const render::Camera& cam) {
         dx = sx - cx;
         dy = sy - cy;
     } else {
-        dx = float(radarAlarm_.x) - (cam.x + float(viewW_) / (2.0f * cam.zoom));
-        dy = float(radarAlarm_.y) - (cam.y + float(viewH_) / (2.0f * cam.zoom));
+        const float wx = float(radarAlarm_.x) - (cam.x + float(viewW_) / (2.0f * cam.zoom));
+        const float wy = float(radarAlarm_.y) - (cam.y + float(viewH_) / (2.0f * cam.zoom));
+        if (view3d()) {
+            const float cyaw = std::cos(camYaw_), syaw = std::sin(camYaw_);
+            dx = wx * cyaw + wy * syaw;
+            dy = -wx * syaw + wy * cyaw;
+        } else {
+            dx = wx;
+            dy = wy;
+        }
     }
     const float len = std::hypot(dx, dy);
     if (len < 1.0f) return;
@@ -4521,7 +4529,7 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                         render::Colour{150, 255, 130, 245});
             skin_->fill({std::round(sx - th * 0.5f), std::round(sy - arm), std::round(th), std::round(2 * arm)},
                         render::Colour{150, 255, 130, 245});
-        } else if (lowPower && bt.specialBehavior == game::building_behaviour::kTurret && bt.powerConsumption > 0) {
+        } else if (lowPower && bt.actLikeTurret && bt.requireEnoughPower) {
             const float ts = skin_->ts() * 0.95f;
             const char* mark = "!";
             const float tw = skin_->textW(mark, ts, true), th = skin_->textH(ts);
@@ -4559,8 +4567,10 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                 if (dist < 16.0f) continue;
                 float ct0 = 0.0f, ct1 = 1.0f;
                 if (!clipSeg(hx, hy, sx, sy, ct0, ct1) || ct1 <= ct0) continue;
-                const bool returning = u.state == game::UnitState::MovingToRefinery || u.state == game::UnitState::EnteringRefinery ||
-                                       u.state == game::UnitState::UnloadingSpice || u.byte29 >= 7;
+                const bool assignedHere = (u.refineryIndex == b.index);
+                const bool returning = assignedHere &&
+                                       (u.state == game::UnitState::MovingToRefinery || u.state == game::UnitState::EnteringRefinery ||
+                                        u.state == game::UnitState::UnloadingSpice || u.byte29 >= 7);
                 const Uint8 alpha = returning ? Uint8(165 + 55 * pulse) : 115;
                 SDL_SetRenderDrawColor(r_, 255, returning ? 205 : 175, returning ? 95 : 65, alpha);
                 const float ux = dx / dist, uy = dy / dist;
@@ -4649,7 +4659,7 @@ void Session::drawIdleHarvesterBadge(const game::World& world) {
     }
     if (idleCount == 0) return;
 
-    const std::string label = "IDLE HARV: " + std::to_string(idleCount);
+    const std::string label = render::trf("IDLE HARV: %d", idleCount);
     const float ts = skin_->ts() * 0.92f;
     const float tw = skin_->textW(label, ts, true), th = skin_->textH(ts);
     const float padX = skin_->px(6.0f);
