@@ -156,12 +156,15 @@ static bool pickRange(const formats::TemplatesBin& T, int p, int s, bool air, st
     return true;
 }
 
+bool World::unitWeaponRange(const Unit& u, bool air, std::uint32_t& radius) const {
+    const auto& t = unitTemplate(u);
+    return t.primaryWeapon != -1 && pickRange(rules_.templates->bin, t.primaryWeapon, t.secondaryWeapon, air, radius);
+}
+
 // CanUnitAttackTile 0x497270: from the centre of BlockFrom to the centre of (x, y).
 bool World::canUnitAttackTile(const Unit& u, int x, int y, bool air) const {
-    const auto& t = unitTemplate(u);
-    if (t.primaryWeapon == -1) return false;
     std::uint32_t range = 0;
-    if (!pickRange(rules_.templates->bin, t.primaryWeapon, t.secondaryWeapon, air, range)) return false;
+    if (!unitWeaponRange(u, air, range)) return false;
     return inRange(u.blockFromX * 32 + 16, u.blockFromY * 32 + 16, (x & 0xff) * 32 + 16, (y & 0xff) * 32 + 16, range);
 }
 

@@ -3996,14 +3996,10 @@ void Session::stepSimulation(double dt) {
 
 // Placement cursor: per footprint cell, the original DATA.R16 markers (Display__DrawPlacementMarkers
 // 0x4285c0: buildable / non-buildable stripes) in Original mode, tinted squares in Enhanced.
-void Session::drawTurretRanges(const game::World& world, const render::Camera& cam) {
-    auto draw = [&](int type, int tileX, int tileY) {
-        const auto& t = world.rules().templates->bin.buildings[type];
-        if (t.specialBehavior != game::building_behaviour::kTurret) return;
-        std::uint32_t range = 0;
-        if (!world.buildingWeaponRange(type, false, range)) return;
+void Session::drawWeaponRanges(const game::World& world, const render::Camera& cam) {
+    auto draw = [&](int tileX, int tileY, std::uint32_t range, bool dashed) {
         const float radius = float(range & 0xffff);
-        // Combat measures from the centre of the art box's top-left tile.
+        // Both attack checks measure between tile centres.
         const float cx = tileX * 32.f + 16.f, cy = tileY * 32.f + 16.f;
         constexpr int segments = 96;
         static const auto circle = [] {
@@ -4026,7 +4022,10 @@ void Session::drawTurretRanges(const game::World& world, const render::Camera& c
             }
             count = 0;
         };
-        for (const SDL_FPoint& p : circle) {
+        for (int i = 0; i <= segments; ++i) {
+            // Three connected segments followed by one gap.
+            if (dashed && i && i % 4 == 0) stroke();
+            const auto& p = circle[i];
             const float x = cx + radius * p.x, y = cy + radius * p.y;
             SDL_FPoint screen{(x - cam.x) * cam.zoom, (y - cam.y) * cam.zoom};
             if (view3d() && !view3d()->worldToScreen(x, y, 1.f, screen.x, screen.y)) {
@@ -4038,18 +4037,38 @@ void Session::drawTurretRanges(const game::World& world, const render::Camera& c
         }
         stroke();
     };
+    auto drawTurret = [&](int type, int x, int y) {
+        if (world.rules().templates->bin.buildings[type].specialBehavior != game::building_behaviour::kTurret) return;
+        std::uint32_t range = 0;
+        if (world.buildingWeaponRange(type, false, range)) draw(x, y, range, false);
+    };
     if (placingType_ >= 0) {
         if (mouseX_ >= 0 && mouseX_ < viewW_ && mouseY_ >= 0 && mouseY_ < viewH_ && !overUi(mouseX_, mouseY_)) {
             const auto [x, y] = placementTile(mouseX_, mouseY_);
-            draw(placingType_, x, y);
+            drawTurret(placingType_, x, y);
         }
         return;
     }
     const auto& side = world.sides()[playerSide_];
+    bool buildingSelected = false;
     for (int i = side.firstBuilding; i != -1; i = side.nextObject(i)) {
         const auto& b = side.buildings[i];
-        if (b.selected && b.health > 0) draw(b.type, b.tileX, b.tileY);
+        if (b.selected && b.health > 0) {
+            buildingSelected = true;
+            drawTurret(b.type, b.tileX, b.tileY);
+        }
     }
+    if (buildingSelected) return;
+    const game::Unit* single = nullptr;
+    for (int i = side.firstUnit; i != -1; i = side.nextObject(i)) {
+        const auto& u = side.units[i];
+        if (!u.selected || u.health <= 0) continue;
+        if (single) return;
+        single = &u;
+    }
+    std::uint32_t range = 0;
+    if (single && world.unitWeaponRange(*single, false, range) && range)
+        draw(single->blockFromX, single->blockFromY, range, true);
 }
 
 void Session::drawPlacement(const game::World& world) {
@@ -4632,7 +4651,7 @@ void Session::renderFrame(Ui& ui) {
         }
     }
     if (!paused_) orderFeedback_.update(frameDt);
-    drawTurretRanges(world, cam);
+    drawWeaponRanges(world, cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain
         drawRallyPoint(
