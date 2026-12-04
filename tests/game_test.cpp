@@ -19,6 +19,7 @@
 #include "game/geometry.hpp"
 #include "render/camera_smooth.hpp"
 #include "render/alert_log.hpp"
+#include "render/afford_eta.hpp"
 #include "render/pan_slide.hpp"
 #include "render/control_groups.hpp"
 #include "render/cursor.hpp"
@@ -7672,6 +7673,16 @@ void testAlertLog() {
     CHECK(log.n == 0);
 }
 
+// QOL (not original): the "can't afford yet" estimate on sidebar icons.
+void testAffordEta() {
+    using d2k::render::affordEta;
+    CHECK(affordEta(500, 800, 600).shortfall == 0);                 // affordable
+    CHECK(affordEta(0, 0, 0).shortfall == 0);                       // nothing left to pay
+    CHECK(affordEta(900, 300, 0).shortfall == 600 && affordEta(900, 300, 0).seconds == -1);  // no income
+    CHECK(affordEta(900, 300, 600).seconds == 61);                  // 600 at 600/min: 60 s, rounded up
+    CHECK(affordEta(900, -50, 1200).shortfall == 900);              // negative credits count as none
+}
+
 void testCameraSmooth() {
     using d2k::render::CameraSmoother;
     {
@@ -12213,6 +12224,7 @@ void testUserDataAndPackLayout() {
 int main() {
     if (std::getenv("D2K_TEST_QOL_ONLY")) {  // the QOL / gameplay addition tests alone
         testAlertLog();
+        testAffordEta();
         std::printf("%s\n", failures ? "QOL TESTS FAILED" : "qol tests passed");
         return failures ? 1 : 0;
     }
@@ -12371,6 +12383,7 @@ int main() {
     testLighting();
     testCameraSmooth();
     testAlertLog();
+    testAffordEta();
     testPanSlide();
     testScrollClassifier();
     testUserDataAndPackLayout();

@@ -71,6 +71,9 @@ public:
     // Not original: Extended production queue mode (Settings::productionQueue) - busy factories'
     // unit icons are not greyed; queued types show their count / an infinity mark.
     bool extendedQueue = false;
+    // Not original: recent income in credits per minute (CommandPanel::incomePerMin), for the
+    // "can't afford yet" estimate on icons whose remaining cost exceeds the credits; -1 = off.
+    int incomePerMin = -1;
 
 private:
     enum class Section { None, Palace, Upgrades, Starport };
@@ -90,6 +93,7 @@ private:
     void drawItem(const Item& it, const game::World& w, int side, bool hover);
     void drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const game::QueueState& q, int house, UiSkin::Bezel st);
     void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f);
+    void drawShortfall(const SDL_FRect& rc, int remainingCost, int credits);
     void drawQueueCount(const SDL_FRect& rc, const game::AutoQueueState& st, float pop = 0.0f);
     void drawPower(unsigned percent, float dt);
     void drawFooter(float mouseX, float mouseY);

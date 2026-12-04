@@ -34,6 +34,7 @@ public:
     float blockBottom() const { return skin_.px(kBlockH + armyHeight()); }
     SDL_FRect radarRect() const;
     float topBarH() const { return skin_.px(22); }
+    int incomePerMin() const { return incomePerMin_; }  // recent credit gains (30 s window), per minute
 
     void updateArmy(const game::World& w, int side);
     void drawArmy(const game::World& w, int side, SpriteCache& icons, float mouseX, float mouseY);

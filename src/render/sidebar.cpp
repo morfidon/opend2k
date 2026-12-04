@@ -1,5 +1,6 @@
 #include "render/sidebar.hpp"
 
+#include "render/afford_eta.hpp"
 #include "render/build_icons.hpp"
 #include "render/ui_text.hpp"
 #include "formats/language.hpp"
@@ -253,6 +254,29 @@ void Sidebar::drawQueueCount(const SDL_FRect& slot, const game::AutoQueueState& 
     }
 }
 
+// Not original (render/afford_eta.hpp): when the remaining cost of an icon exceeds the credits, a
+// thin amber bar along the icon's bottom shows the share the credits cover, and the top-right
+// corner shows the time the recent income needs for the rest ("~14s"), or the missing amount
+// when nothing comes in.
+void Sidebar::drawShortfall(const SDL_FRect& slot, int remainingCost, int credits) {
+    if (incomePerMin < 0) return;
+    const AffordEta eta = affordEta(remainingCost, credits, incomePerMin);
+    if (eta.shortfall <= 0) return;
+    const SDL_FRect ir = skin_.bezelInner(slot);
+    const float covered = std::clamp(float(remainingCost - eta.shortfall) / float(remainingCost), 0.0f, 1.0f);
+    const float bh = std::max(2.0f, skin_.px(2));
+    skin_.fill({ir.x, ir.y + ir.h - bh, ir.w, bh}, Colour{60, 20, 10, 200});
+    if (covered > 0) skin_.fill({ir.x, ir.y + ir.h - bh, std::round(ir.w * covered), bh}, Colour{240, 170, 60, 230});
+    std::string s;
+    if (eta.seconds < 0) s = "-$" + std::to_string(eta.shortfall);
+    else if (eta.seconds < 100) s = trf("~%ds", eta.seconds);
+    else s = trf("~%dm", (eta.seconds + 59) / 60);
+    const float ts = skin_.ts() * 0.85f, tw = skin_.textW(s, ts, true), th = skin_.textH(ts);
+    const float x = ir.x + ir.w - tw - skin_.px(2), y = ir.y + skin_.px(1);
+    skin_.fill({std::round(x - skin_.px(2)), std::round(y), std::round(tw + skin_.px(4)), std::round(th)}, Colour{0, 0, 0, 160});
+    skin_.label(s, x, y, eta.seconds < 0 ? Colour{255, 110, 80, 255} : Colour{255, 200, 110, 255}, ts, true);
+}
+
 void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hover) {
     const int house = w.sides()[side].house;
     const Uint64 now = SDL_GetTicks();
@@ -309,6 +333,7 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         if (bq.active && bq.type == it.type) q = bq;
         drawSlotIcon(rc, it.iconFrame, buildingIconGreyed(bq, it.type), q, house, bz);
         cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
+        if (!q.ready && !buildingIconGreyed(bq, it.type)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
         const float flash = readyFlashFor(animKey, q.ready, now);
         if (q.ready) drawReadyText(rc, tr("READY"), flash);
         else if (q.onHold) drawReadyText(rc, tr("HOLD"));
@@ -322,6 +347,7 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         const game::QueueState q = w.unitQueueFor(side, it.type);
         drawSlotIcon(rc, it.iconFrame, busy && !mine && (!extendedQueue || special), q, house, bz);
         if (!special) cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
+        if (!special && !(q.active && q.ready)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
         const float flash = readyFlashFor(animKey, q.active && q.ready, now);
         if (q.active && q.ready) drawReadyText(rc, tr("READY"), flash);
         else if (q.active && q.onHold) drawReadyText(rc, tr("HOLD"));
@@ -336,6 +362,7 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
         drawSlotIcon(rc, it.iconFrame, uq.active && uq.type != it.type, q, house, bz);
         cornerText(trf("LV %d>%d", it.level, it.level + 1), false, false, Colour{200, 255, 180, 255});
         cornerText(std::to_string(it.cost), true, true, UiSkin::kGold);
+        if (!(uq.active && uq.type != it.type)) drawShortfall(rc, q.active ? q.cost - q.paid : it.cost, w.spendableCredits(side));
         if (q.onHold) drawReadyText(rc, tr("HOLD"));
         break;
     }
@@ -741,6 +768,14 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
         for (int t : unlocks.buildings)
             lines.push_back({buildingName(w, t), UiSkin::kSand, sprites_.get(templates.firstBuildingIconFrame + t, house)});
     };
+    // Not original (render/afford_eta.hpp): what is missing to finish, and when the income covers it.
+    auto shortfallLine = [&](int remainingCost) {
+        if (incomePerMin < 0) return;
+        const AffordEta eta = affordEta(remainingCost, w.spendableCredits(side), incomePerMin);
+        if (eta.shortfall <= 0) return;
+        if (eta.seconds < 0) lines.push_back({trf("Short by $%d - no income, production will stall", eta.shortfall), UiSkin::kBad});
+        else lines.push_back({trf("Short by $%d - covered in ~%d s at the current income", eta.shortfall, eta.seconds), UiSkin::kWarn});
+    };
     for (int i = 0; i < 4 && lines.empty(); ++i) {
         if (!inRect(tabRc_[i], x, y)) continue;
         const int n = int(items(Tab(i), w, side).size());
@@ -782,6 +817,7 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             } else {
                 showUnlocks(unlocks);
             }
+            if (!(uq.active && uq.type != it.type)) shortfallLine(uq.active ? uq.cost - uq.paid : it.cost);
             if (uq.active && uq.type == it.type) {
                 lines.push_back({uq.onHold ? tr("On hold") : trf("Upgrading %d%%", int(uq.fraction * 100)), uq.onHold ? UiSkin::kWarn : UiSkin::kSand});
                 lines.push_back({uq.onHold ? tr("Left: resume   Right: cancel") : tr("Right: hold"), hint});
@@ -838,6 +874,7 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             if (!production.icons.empty()) lines.push_back(std::move(production));
             if (power && !lowPowerWarning)
                 lines.push_back({std::string(tr(power < 0 ? "Output" : "Demand")) + "  " + std::to_string(std::abs(power)), hint});
+            if (!(q.active && (q.ready || q.type != it.type))) shortfallLine(q.active ? q.cost - q.paid : it.cost);
             if (q.active && q.type == it.type) {
                 if (q.ready) lines.push_back({tr("Ready - left click, then place it"), good});
                 else if (q.onHold) lines.push_back({tr("On hold - left: resume, right: cancel"), UiSkin::kWarn});
@@ -857,6 +894,7 @@ void Sidebar::drawTooltip(float x, float y, const game::World& w, int side, floa
             } else {
                 lines.push_back({"$" + std::to_string(it.cost), UiSkin::kSand});
                 const auto q = w.unitQueueFor(side, it.type);
+                shortfallLine(q.active ? q.cost - q.paid : it.cost);
                 if (q.active) lines.push_back({q.onHold ? tr("On hold") : trf("Production: %d%%", int(q.fraction * 100)), q.onHold ? UiSkin::kWarn : UiSkin::kSand});
                 if (extendedQueue) {
                     const auto queue = w.autoQueueFor(side, it.type);

@@ -3979,6 +3979,7 @@ void Session::renderPhoneUi(game::World& world) {
     if (hud_->drawerRect().w > 0) {
         hud_->drawDrawer(world, side, sidebar_->upgradesShown(), sidebar_->starportShown(), mouseX_, mouseY_);
         sidebar_->extendedQueue = ruleExtendedQueue();
+        sidebar_->incomePerMin = -1;  // (the phone layout samples no income)
         sidebar_->draw(hud_->sidebarArea(), world, side, mouseX_, mouseY_);
     }
     hud_->draw(world, side, a, ruleExtendedQueue());
@@ -5844,6 +5845,7 @@ void Session::renderFrame(Ui& ui) {
         if (radarFade_ < 0x41) ++radarFade_;
     }
     sidebar_->extendedQueue = ruleExtendedQueue();
+    sidebar_->incomePerMin = command_->incomePerMin();
     const float blockBottom = command_->blockBottom();
     sidebar_->draw(SDL_FRect{float(viewW_), blockBottom, float(outW_ - viewW_), float(outH_) - blockBottom}, world, playerSide_,
                    mouseX_, mouseY_);
