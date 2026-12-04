@@ -122,14 +122,14 @@ void Sidebar::reset() {
     overscrollMs_ = 0;
 }
 
-void Sidebar::updateUnlocks(const game::World& w, int side, Uint64 now) {
+void Sidebar::updateUnlocks(const std::array<std::vector<Item>, 4>& tabItems, int side, Uint64 now) {
     constexpr Uint64 kUnlockGlowMs = 2600;
     if (lastUnlockSide_ != side) {
         lastUnlockSide_ = side;
         seenUnlockKeys_.clear();
         freshUnlocks_.clear();
         for (int ti = 0; ti < 4; ++ti) {
-            for (const auto& it : items(Tab(ti), w, side)) {
+            for (const auto& it : tabItems[ti]) {
                 if (it.kind != Item::Building && it.kind != Item::Unit && it.kind != Item::Upgrade) continue;
                 seenUnlockKeys_.push_back(itemAnimKey(it.kind, it.type));
             }
@@ -141,7 +141,7 @@ void Sidebar::updateUnlocks(const game::World& w, int side, Uint64 now) {
                        [now](const UnlockTrack& u) { return now < u.sinceMs || now - u.sinceMs >= kUnlockGlowMs; }),
         freshUnlocks_.end());
     for (int ti = 0; ti < 4; ++ti) {
-        for (const auto& it : items(Tab(ti), w, side)) {
+        for (const auto& it : tabItems[ti]) {
             if (it.kind != Item::Building && it.kind != Item::Unit && it.kind != Item::Upgrade) continue;
             const int key = itemAnimKey(it.kind, it.type);
             if (std::find(seenUnlockKeys_.begin(), seenUnlockKeys_.end(), key) == seenUnlockKeys_.end()) {
@@ -488,7 +488,7 @@ void Sidebar::drawItem(const Item& it, const game::World& w, int side, bool hove
             if (p.side == side && p.type == it.type) ++plannedCount;
         if (plannedCount > 0) {
             const float pPulse = 0.5f + 0.5f * std::sin(float(now) * 0.008f);
-            const std::string tag = plannedCount > 1 ? ("PLAN x" + std::to_string(plannedCount)) : std::string("PLAN");
+            const std::string tag = plannedCount > 1 ? trf("PLAN x%d", plannedCount) : std::string(tr("PLAN"));
             cornerText(tag, false, false, Colour{Uint8(120 + 60 * pPulse), Uint8(205 + 45 * pPulse), 255, 255});
             skin_.outline(ir, Colour{110, 200, 255, Uint8(std::clamp(int(80.0f + 110.0f * pPulse), 0, 195))},
                           std::max(1.0f, skin_.px(1.0f)));
@@ -672,21 +672,27 @@ void Sidebar::drawPower(unsigned actualPercent, unsigned previewPercent, float d
     if (previewPercent != actualPercent) {
         const float pulse = 0.5f + 0.5f * std::sin(float(now) * 0.011f);
         const float curFrac = std::clamp(shownPower_ / 200.0f, 0.0f, 1.0f);
+        const float actualFrac = std::clamp(float(std::min(200u, actualPercent)) / 200.0f, 0.0f, 1.0f);
         const float prevFrac = std::clamp(float(std::min(200u, previewPercent)) / 200.0f, 0.0f, 1.0f);
+        const float animPrevFrac = std::clamp(curFrac + (prevFrac - actualFrac), 0.0f, 1.0f);
         const float yCur = power_.y + power_.h * (1.0f - curFrac);
-        const float yPrev = power_.y + power_.h * (1.0f - prevFrac);
+        const float yPrev = power_.y + power_.h * (1.0f - animPrevFrac);
         const float in = std::max(1.0f, skin_.px(1.0f));
         const float segW = std::max(1.0f, power_.w - 2.0f * in);
-        if (prevFrac > curFrac) {
+        if (previewPercent > actualPercent) {
             // Power producer (e.g. Windtrap): pulsing bright green gain segment above current fill.
-            skin_.fill({power_.x + in, yPrev, segW, std::max(2.0f, yCur - yPrev)},
-                       Colour{120, 255, 145, Uint8(std::clamp(int(120.0f + 120.0f * pulse), 0, 240))});
-        } else if (prevFrac < curFrac) {
+            if (yCur > yPrev) {
+                skin_.fill({power_.x + in, yPrev, segW, std::max(2.0f, yCur - yPrev)},
+                           Colour{120, 255, 145, Uint8(std::clamp(int(120.0f + 120.0f * pulse), 0, 240))});
+            }
+        } else {
             // Power consumer: pulsing amber/red loss segment inside current fill.
             const bool dropsLow = previewPercent < 100 && actualPercent >= 100;
             const Colour dc = dropsLow ? Colour{255, 72, 52, Uint8(std::clamp(int(145.0f + 105.0f * pulse), 0, 250))}
                                        : Colour{255, 192, 64, Uint8(std::clamp(int(115.0f + 110.0f * pulse), 0, 225))};
-            skin_.fill({power_.x + in, yCur, segW, std::max(2.0f, yPrev - yCur)}, dc);
+            if (yPrev > yCur) {
+                skin_.fill({power_.x + in, yCur, segW, std::max(2.0f, yPrev - yCur)}, dc);
+            }
             if (dropsLow) {
                 const SDL_FRect halo{power_.x - 1.0f, power_.y - 1.0f, power_.w + 2.0f, power_.h + 2.0f};
                 skin_.outline(halo, Colour{255, 84, 56, Uint8(std::clamp(int(110.0f + 140.0f * pulse), 0, 250))},
@@ -726,7 +732,8 @@ void Sidebar::drawPower(unsigned actualPercent, unsigned previewPercent, float d
     }
 }
 
-void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouseY) {
+void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouseY,
+                       const std::array<std::vector<Item>, 4>& tabItems) {
     static const UiSkin::Icon kIcons[4] = {UiSkin::Icon::Buildings, UiSkin::Icon::Infantry, UiSkin::Icon::Vehicles,
                                            UiSkin::Icon::Special};
     const game::QueueState bq = w.buildingQueue(side);
@@ -734,7 +741,7 @@ void Sidebar::drawTabs(const game::World& w, int side, float mouseX, float mouse
     const auto& T = w.rules().templates->bin;
     for (int i = 0; i < 4; ++i) {
         const Tab t = Tab(i);
-        const bool empty = items(t, w, side).empty();
+        const bool empty = tabItems[i].empty();
         const SDL_FRect rc = tabRc_[i];
         const bool sel = t == tab_;
         const bool hot = !sel && !empty && inRect(rc, mouseX, mouseY);
@@ -864,10 +871,14 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     }
     auto powerPercent = actualPowerPercent;
 
+    // Build all four tab item lists once per frame and share across tab state, unlocks, and layout.
+    std::array<std::vector<Item>, 4> tabItems;
+    for (int i = 0; i < 4; ++i) tabItems[i] = items(Tab(i), w, side);
+
     // Tabs: pick the first tab with something in it when the current one is empty.
-    if (items(tab_, w, side).empty()) {
+    if (tabItems[int(tab_)].empty()) {
         for (int i = 0; i < 4; ++i)
-            if (!items(Tab(i), w, side).empty()) { tab_ = Tab(i); break; }
+            if (!tabItems[i].empty()) { tab_ = Tab(i); break; }
     }
     if (tab_ != Tab::Special) section_ = Section::None;
     const float tabsX = area.x + skin_.px(15), tabsW = skin_.px(141), tabGap = skin_.px(2);
@@ -898,7 +909,8 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     }
     tray_ = SDL_FRect{tabsX, area.y + skin_.px(31), tabsW, footer_.y - skin_.px(2) - (area.y + skin_.px(31))};
     skin_.well(tray_);
-    drawTabs(w, side, mouseX, mouseY);
+    updateUnlocks(tabItems, side, now);
+    drawTabs(w, side, mouseX, mouseY, tabItems);
 
     // Grid layout (2 columns of 60:47 icons; headers / purchase rows span the tray).
     if (lastPortSide_ != side) {
@@ -906,7 +918,6 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
         portPrices_.clear();
     }
     // Track Starport CHOAM market prices regardless of active tab or scroll visibility.
-    updateUnlocks(w, side, now);
     if (w.starportOpen(side)) {
         for (const auto& o : w.starportUnits(side)) {
             if (o.type < 0) continue;
@@ -921,7 +932,7 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
             }
         }
     }
-    laid_ = items(tab_, w, side);
+    laid_ = std::move(tabItems[int(tab_)]);
     const float pad = skin_.px(4), gap = skin_.px(3);
     const SDL_FRect inner{tray_.x + pad, tray_.y + pad, tray_.w - 2 * pad, tray_.h - 2 * pad};
     const float cellW = std::floor((inner.w - gap) / 2), cellH = std::round(cellW * 47 / 60);
@@ -973,19 +984,18 @@ void Sidebar::draw(const SDL_FRect& area, const game::World& w, int side, float 
     const float tabAgeMs = tabEntering ? float(now - tabSwitchMs_) : 999.0f;
     for (auto& it : laid_) {
         it.rc.y += inner.y - s;
+        if (tabEntering) {
+            const int visRow = std::clamp(int(std::max(0.0f, (it.rc.y - inner.y) / std::max(1.0f, rowPitch_))), 0, 4);
+            const float u = std::clamp((tabAgeMs - float(visRow) * 14.0f) / 130.0f, 0.0f, 1.0f);
+            const float inv = 1.0f - u;
+            it.rc.y += (inv * inv * inv) * skin_.px(5.0f);
+        }
         if (it.rc.y + it.rc.h < inner.y || it.rc.y > inner.y + inner.h) continue;
         const bool hover = it.kind != Item::Header && it.kind != Item::Cancel && inRect(it.rc, mouseX, mouseY) &&
                            inRect(inner, mouseX, mouseY);
         if (hover && it.kind == Item::Building)
             powerPercent = w.economy(side).powerPercentAfter(w.rules().templates->bin.buildings[it.type].powerConsumption);
-        Item drawIt = it;
-        if (tabEntering) {
-            const int visRow = std::clamp(int(std::max(0.0f, (it.rc.y - inner.y) / std::max(1.0f, rowPitch_))), 0, 4);
-            const float u = std::clamp((tabAgeMs - float(visRow) * 14.0f) / 130.0f, 0.0f, 1.0f);
-            const float inv = 1.0f - u;
-            drawIt.rc.y += (inv * inv * inv) * skin_.px(5.0f);
-        }
-        drawItem(drawIt, w, side, hover || (it.kind == Item::Cancel && inRect({it.rc.x + it.rc.w - skin_.px(46), it.rc.y, skin_.px(46), it.rc.h}, mouseX, mouseY)));
+        drawItem(it, w, side, hover || (it.kind == Item::Cancel && inRect({it.rc.x + it.rc.w - skin_.px(46), it.rc.y, skin_.px(46), it.rc.h}, mouseX, mouseY)));
     }
     if (laid_.empty()) {
         const char* msg = tr("NOTHING TO BUILD");

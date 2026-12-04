@@ -15,6 +15,7 @@
 #include "render/sprites.hpp"
 #include "render/ui_skin.hpp"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -105,7 +106,8 @@ private:
     }
     std::vector<Item> items(Tab t, const game::World& w, int side) const;
     std::vector<game::BuildOption> upgradeList(const game::World& w, int side) const;
-    void drawTabs(const game::World& w, int side, float mouseX, float mouseY);
+    void drawTabs(const game::World& w, int side, float mouseX, float mouseY,
+                  const std::array<std::vector<Item>, 4>& tabItems);
     void drawItem(const Item& it, const game::World& w, int side, bool hover);
     void drawSlotIcon(const SDL_FRect& rc, int frame, bool greyed, const game::QueueState& q, int house, UiSkin::Bezel st);
     void drawReadyText(const SDL_FRect& rc, const char* text, float flash = 0.0f, bool sheen = false);
@@ -140,7 +142,7 @@ private:
         Tab tab = Tab::Buildings;
         Uint64 sinceMs = 0;
     };
-    void updateUnlocks(const game::World& w, int side, Uint64 now);
+    void updateUnlocks(const std::array<std::vector<Item>, 4>& tabItems, int side, Uint64 now);
     float unlockGlowFor(int key, Uint64 now) const;
     bool tabHasFreshUnlock(Tab t, Uint64 now) const;
 

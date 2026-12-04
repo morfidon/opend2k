@@ -25,6 +25,8 @@
  "Klicken oder Enter drücken, um zum Menü zurückzukehren", "Haz clic o pulsa Intro para volver al menú",
  "Щёлкните или нажмите Enter, чтобы вернуться в меню"},
 {"LV %d>%d", "NIV %d>%d", "ST %d>%d", "NV %d>%d", "УР %d>%d"},
+{"PLAN", "PLAN", "PLAN", "PLAN", "ПЛАН"},
+{"PLAN x%d", "PLAN x%d", "PLAN x%d", "PLAN x%d", "ПЛАН x%d"},
 {"Centre on base", "Centrer sur la base", "Zur Basis", "Centrar en la base", "К базе"},
 {"Deploy construction yard", "Déployer le chantier", "Bauhof errichten", "Desplegar el centro de construcción", "Развернуть стройплощадку"},
 {"Self-destruct", "Autodestruction", "Selbstzerstörung", "Autodestrucción", "Самоуничтожение"},
