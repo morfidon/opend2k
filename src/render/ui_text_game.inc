@@ -70,3 +70,8 @@
 {"Produces", "Produit", "Produziert", "Produce", "Производит"},
 {"Radar offline", "Radar hors ligne", "Radar offline", "Radar sin conexión", "Радар отключится"},
 {"Low power", "Énergie insuffisante", "Zu wenig Energie", "Energía insuficiente", "Мало энергии"},
+{"Moving to spice", "Vers l’épice", "Unterwegs zum Gewürz", "Rumbo a la especia", "Едет к пряности"},
+{"Harvesting spice", "Récolte d’épice", "Gewürzernte", "Recogiendo especia", "Сбор пряности"},
+{"Returning to refinery", "Retour à la raffinerie", "Rückkehr zur Raffinerie", "Regresando a la refinería", "Возвращается на завод"},
+{"Unloading spice", "Déchargement d’épice", "Entlädt Gewürz", "Descargando especia", "Разгрузка пряности"},
+{"Cargo: %d%%", "Chargement : %d%%", "Ladung: %d%%", "Carga: %d%%", "Груз: %d%%"},

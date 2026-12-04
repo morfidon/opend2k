@@ -4765,8 +4765,25 @@ void Session::renderFrame(Ui& ui) {
                 };
                 if (u && !(u->flags & game::unit_flags::kExcluded)) {
                     lines.push_back({sidebar_->unitName(world, u->type), render::UiSkin::kGold});
-                    health(u->health, world.unitTemplate(*u).hitPoints);
-                    render::appendUnitStats(lines, world, u->type, false);
+                    const auto& unitType = world.unitTemplate(*u);
+                    if (u->health < int(unitType.hitPoints)) health(u->health, unitType.hitPoints);
+                    if (unitType.specialBehavior == game::behaviour::kHarvester) {
+                        if (side == playerSide_) {
+                            const char* status = nullptr;
+                            switch (u->state) {
+                            case game::UnitState::MovingToHarvest: status = "Moving to spice"; break;
+                            case game::UnitState::Harvesting: status = "Harvesting spice"; break;
+                            case game::UnitState::MovingToRefinery:
+                            case game::UnitState::EnteringRefinery: status = "Returning to refinery"; break;
+                            case game::UnitState::UnloadingSpice: status = "Unloading spice"; break;
+                            default: break;
+                            }
+                            if (status) lines.push_back({render::tr(status), render::UiSkin::kSand});
+                            lines.push_back({render::trf("Cargo: %d%%", std::min(7, int(u->byte29)) * 100 / 7), render::UiSkin::kSand});
+                        }
+                    } else {
+                        render::appendUnitStats(lines, world, u->type, false);
+                    }
                     if (side == playerSide_ && u->selected) {
                         const int behavior = world.unitTemplate(*u).specialBehavior;
                         if (world.canDeploy(side, index)) {
