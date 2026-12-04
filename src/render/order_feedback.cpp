@@ -246,9 +246,11 @@ void OrderFeedback::drawModern(SDL_Renderer* r, const game::World& w,
         const float visStart = ct0 * dist;
         const float visEnd = std::min(dist - 4.0f, ct1 * dist);
         const float firstIdx = std::floor((visStart - phase) / period);
-        const float startD = std::max(0.0f, phase + firstIdx * period);
-        int steps = 0;
-        for (float d = startD; d < visEnd && steps < 256; d += period, ++steps) {
+        const float baseD = phase + firstIdx * period;
+        const int maxSteps = std::min(2048, int(std::ceil((visEnd - baseD) / period)) + 1);
+        for (int step = 0; step < maxSteps; ++step) {
+            const float d = baseD + float(step) * period;
+            if (d >= visEnd) break;
             const float d0 = std::max(visStart, d);
             const float d1 = std::min(visEnd, d + dash);
             if (d1 > d0) SDL_RenderLine(r, sx0 + ux * d0, sy0 + uy * d0, sx0 + ux * d1, sy0 + uy * d1);
