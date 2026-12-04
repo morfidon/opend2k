@@ -103,6 +103,8 @@ void Ui::handleEvent(const SDL_Event& e) {
                 ty0_ = my_;
                 tLastMove_ = 0;
                 touchUsed_ = true;
+                if (touchRipples_.size() >= 4) touchRipples_.erase(touchRipples_.begin());
+                touchRipples_.push_back({mx_, my_, SDL_GetTicks()});
             }
         }
         break;
@@ -168,6 +170,13 @@ void Ui::beginFrame() {
         momentum_ *= std::exp(-3.5f * dt);
         if (std::abs(momentum_) < 30) momentum_ = 0;
     }
+    if (dt > 0.0f) {
+        const float decay = std::exp(-dt / 0.14f);
+        overscrollTop_ *= decay;
+        overscrollBot_ *= decay;
+        if (overscrollTop_ < 0.01f) overscrollTop_ = 0.0f;
+        if (overscrollBot_ < 0.01f) overscrollBot_ = 0.0f;
+    }
     if (lastCount_ > 0 && skipClamp_ == 0) focus_ = std::clamp(focus_, 0, lastCount_ - 1);
 }
 
@@ -190,6 +199,33 @@ void Ui::endFrame() {
             }
         } else {
             pageFadeMs_ = 0;
+        }
+    }
+    if (!touchRipples_.empty()) {
+        const Uint64 nowMs = SDL_GetTicks();
+        constexpr Uint64 kRippleMs = 260;
+        touchRipples_.erase(
+            std::remove_if(touchRipples_.begin(), touchRipples_.end(),
+                           [nowMs](const TouchRipple& rp) { return nowMs < rp.bornMs || nowMs - rp.bornMs >= kRippleMs; }),
+            touchRipples_.end());
+        if (!touchRipples_.empty()) {
+            SDL_BlendMode prevBlend = SDL_BLENDMODE_NONE;
+            SDL_GetRenderDrawBlendMode(r_, &prevBlend);
+            SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+            for (const auto& rp : touchRipples_) {
+                const float u = float(nowMs - rp.bornMs) / float(kRippleMs);
+                const float eased = 1.0f - (1.0f - u) * (1.0f - u);
+                const float rad = 4.0f + 18.0f * eased;
+                const Uint8 a = Uint8(std::clamp(int((1.0f - u) * 200.0f), 0, 200));
+                SDL_FPoint ring[25];
+                for (int i = 0; i <= 24; ++i) {
+                    const float ang = float(i) * 6.2831853f / 24.0f;
+                    ring[i] = {rp.x + rad * std::cos(ang), rp.y + rad * std::sin(ang)};
+                }
+                SDL_SetRenderDrawColor(r_, 245, 198, 108, a);
+                SDL_RenderLines(r_, ring, 25);
+            }
+            SDL_SetRenderDrawBlendMode(r_, prevBlend);
         }
     }
     const int n = count_;
@@ -270,9 +306,28 @@ void Ui::endScroll() {
         wheel_ = 0;
     }
     if (touchPx_ != 0 && tx0_ >= v.x && tx0_ < v.x + v.w + scrollBarW_ + 4 && ty0_ >= v.y && ty0_ < v.y + v.h) {
-        scroll -= touchPx_;  // (lists inside took theirs already)
+        const float want = scroll - touchPx_;
+        if (want < 0.0f) overscrollTop_ = std::min(1.0f, overscrollTop_ + std::min(0.45f, -want / 80.0f));
+        else if (want > maxScroll) overscrollBot_ = std::min(1.0f, overscrollBot_ + std::min(0.45f, (want - maxScroll) / 80.0f));
+        scroll = want;  // (lists inside took theirs already)
         touchPx_ = 0;
         if (scroll <= 0 || scroll >= maxScroll) momentum_ = 0;  // a flick stops at the ends
+    }
+    if (overscrollTop_ > 0.01f && maxScroll > 0.0f) {
+        const float bandH = std::min(18.0f, v.h * 0.12f) * (0.4f + 0.6f * overscrollTop_);
+        for (int i = 0; i < 4; ++i) {
+            const float step = bandH / 4.0f;
+            const Uint8 a = Uint8(std::clamp(int(overscrollTop_ * (85 - 20 * i)), 0, 85));
+            fill({v.x, v.y + i * step, v.w, step}, Colour{240, 184, 84, a});
+        }
+    }
+    if (overscrollBot_ > 0.01f && maxScroll > 0.0f) {
+        const float bandH = std::min(18.0f, v.h * 0.12f) * (0.4f + 0.6f * overscrollBot_);
+        for (int i = 0; i < 4; ++i) {
+            const float step = bandH / 4.0f;
+            const Uint8 a = Uint8(std::clamp(int(overscrollBot_ * (85 - 20 * i)), 0, 85));
+            fill({v.x, v.y + v.h - (i + 1) * step, v.w, step}, Colour{240, 184, 84, a});
+        }
     }
     if (keyFocusMoved_ && scrollFocusSeen_) {  // keyboard focus: scroll it into view
         const float margin = 6;

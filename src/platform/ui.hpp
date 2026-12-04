@@ -237,6 +237,13 @@ private:
         int vert = 0, horiz = 0, tab = 0, page = 0;
     } held_;
     Uint64 tLastMove_ = 0, lastFrameNs_ = 0;
+    struct TouchRipple {
+        float x = 0, y = 0;
+        Uint64 bornMs = 0;
+    };
+    std::vector<TouchRipple> touchRipples_;
+    float overscrollTop_ = 0.0f;
+    float overscrollBot_ = 0.0f;
 };
 
 }  // namespace d2k::platform
