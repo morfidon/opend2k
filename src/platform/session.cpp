@@ -379,6 +379,7 @@ void Session::resetPresentationTrackers() {
     sellPopups_.clear();
     bannerTrackSide_ = -1;
     lastUpgrades_.fill(0);
+    lastPrimaryByGroup_.fill(-1);
     buildingBanners_.clear();
     wormSeismics_.clear();
     factoryTrackSide_ = -1;
@@ -5424,6 +5425,13 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
         bannerTrackSide_ = playerSide_;
         lastUpgrades_.fill(0);
         for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) lastUpgrades_[g] = me.upgrades[g];
+        lastPrimaryByGroup_.fill(-1);
+        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
+            const auto& b = me.buildings[std::size_t(i)];
+            if (!b.alive || !(b.flags & 0x80) || !world.canSetPrimary(b)) continue;
+            const int g = T.buildings[b.type].buildingGroup;
+            if (g >= 0 && g < int(lastPrimaryByGroup_.size())) lastPrimaryByGroup_[std::size_t(g)] = i;
+        }
         buildingBanners_.clear();
     } else {
         for (std::size_t g = 0; g < lastUpgrades_.size() && g < me.upgrades.size(); ++g) {
@@ -5441,6 +5449,27 @@ void Session::drawStatusOverlays(const game::World& world, const render::Camera&
                 }
             }
             lastUpgrades_[g] = me.upgrades[g];
+        }
+        std::array<int, formats::kMaxBuildingTypes> curPrimary{};
+        curPrimary.fill(-1);
+        for (int i = me.firstBuilding; i >= 0; i = me.nextObject(i)) {
+            const auto& b = me.buildings[std::size_t(i)];
+            if (!b.alive || !(b.flags & 0x80) || !world.canSetPrimary(b)) continue;
+            const int g = T.buildings[b.type].buildingGroup;
+            if (g >= 0 && g < int(curPrimary.size())) curPrimary[std::size_t(g)] = i;
+        }
+        for (std::size_t g = 0; g < curPrimary.size(); ++g) {
+            const int prevIdx = lastPrimaryByGroup_[g];
+            const int curIdx = curPrimary[g];
+            if (curIdx >= 0 && prevIdx >= 0 && curIdx != prevIdx) {
+                const auto& b = me.buildings[std::size_t(curIdx)];
+                const auto& bt = T.buildings[b.type];
+                const float cx = b.tileX * 32.0f + std::max(32.0f, float(bt.artWidth)) * 0.5f;
+                const float cy = b.tileY * 32.0f + std::max(32.0f, float(bt.artHeight)) * 0.35f;
+                if (buildingBanners_.size() >= 8) buildingBanners_.erase(buildingBanners_.begin());
+                buildingBanners_.push_back({cx, cy, render::tr("PRIMARY"), true, banNow});
+            }
+            lastPrimaryByGroup_[g] = curIdx;
         }
     }
     if (!buildingBanners_.empty()) {

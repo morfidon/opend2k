@@ -121,6 +121,7 @@
 {"Units lost", "Utracone jednostki"},
 {"CAPTURED", "PRZEJĘTO"},
 {"UPGRADED", "ULEPSZONO"},
+{"PRIMARY", "GŁÓWNA"},
 {"LV %d>%d", "POZ. %d>%d"},
 {"Centre on base", "Pokaż bazę"},
 {"Deploy construction yard", "Rozstaw plac budowy"},

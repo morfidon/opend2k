@@ -787,6 +787,7 @@ private:
     };
     int bannerTrackSide_ = -1;
     std::array<std::uint8_t, formats::kMaxBuildingTypes> lastUpgrades_{};
+    std::array<int, formats::kMaxBuildingTypes> lastPrimaryByGroup_{};
     std::vector<BuildingBanner> buildingBanners_;
     struct WormSeismic {
         float wx = 0.0f, wy = 0.0f;
