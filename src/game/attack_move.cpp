@@ -14,6 +14,11 @@
 // kAttackMoveLeash tiles from where the engagement began is dropped. At the destination (state 2
 // Idle) the unit is put on guard (ProcessOrder case 5: guard post = BlockTo).
 //
+// Patrol (not original either): an attack-move whose record has a PatrolRoute beside it. At the
+// destination the unit does not guard but attack-moves to the other end; any other order, death or
+// a state the attack-move gives up in ends both. Without patrol orders patrols_ stays empty and
+// nothing here changes.
+//
 // Everything is order-driven (World::orderAttackMove, executed at the start of the next tick)
 // and the records are saved (World::attackMoves_), so it is deterministic: no float, no RNG
 // beyond the original's own calls (FireAt's inaccuracy through AttackUnit). Nothing here runs
@@ -56,6 +61,42 @@ bool World::isAttackMoving(int side, int unitIndex) const {
 
 void World::cancelAttackMove(int side, int unitIndex) {
     std::erase_if(attackMoves_, [&](const AttackMove& r) { return r.side == side && r.unit == unitIndex; });
+    if (!patrols_.empty()) std::erase_if(patrols_, [&](const PatrolRoute& p) { return p.side == side && p.unit == unitIndex; });
+}
+
+void World::orderPatrol(int side, int unitIndex, int tileX, int tileY) {
+    if (!inBounds(tileX, tileY)) return;
+    orders_.push_back({Order::Patrol, side, unitIndex, tileX, tileY});
+}
+
+int World::orderGroupPatrol(int side, int tileX, int tileY) {
+    if (!inBounds(tileX, tileY)) return 0;
+    const std::vector<int> group = orderGroup(side);
+    for (int i : group) orderPatrol(side, i, tileX, tileY);
+    return static_cast<int>(group.size());
+}
+
+bool World::isPatrolling(int side, int unitIndex) const {
+    return std::any_of(patrols_.begin(), patrols_.end(), [&](const PatrolRoute& p) { return p.side == side && p.unit == unitIndex; });
+}
+
+// The attack-move to the far end, plus the route when the unit got the attack-move record (armed
+// ground units; the others just move) and the ends differ.
+void World::processPatrolOrder(const Order& o) {
+    Unit* u = unit(o.side, o.unitIndex);
+    if (!u || !inBounds(o.x, o.y)) return;
+    const int ax = u->blockToX, ay = u->blockToY;  // (where it stands or is about to stand)
+    processAttackMoveOrder({Order::AttackMove, o.side, o.unitIndex, o.x, o.y});
+    if (!isAttackMoving(o.side, o.unitIndex) || (ax == o.x && ay == o.y)) return;
+    PatrolRoute p;
+    p.side = o.side;
+    p.unit = o.unitIndex;
+    p.type = u->type;
+    p.ax = ax;
+    p.ay = ay;
+    p.bx = o.x;
+    p.by = o.y;
+    patrols_.push_back(p);
 }
 
 void World::processAttackMoveOrder(const Order& o) {
@@ -167,7 +208,19 @@ void World::updateAttackMoves() {
                 if (dx * dx + dy * dy > kAttackMoveLeash * kAttackMoveLeash) resume();  // chased too far
                 break;
             }
-            case UnitState::Idle:  // arrived (or the route gave up): guard there, ProcessOrder case 5
+            case UnitState::Idle: {  // arrived (or the route gave up): guard there, ProcessOrder case 5
+                // Patrol: turn round to the other end instead (the attack-move record goes on).
+                auto p = patrols_.empty() ? patrols_.end()
+                                          : std::find_if(patrols_.begin(), patrols_.end(), [&](const PatrolRoute& q) {
+                                                return q.side == r.side && q.unit == r.unit && q.type == r.type;
+                                            });
+                if (p != patrols_.end()) {
+                    const bool toA = r.destX == p->bx && r.destY == p->by;
+                    r.destX = toA ? p->ax : p->bx;
+                    r.destY = toA ? p->ay : p->by;
+                    resume();
+                    break;
+                }
                 if (unitAdjustState(*u, UnitState::Guarding)) {
                     u->oldState = UnitState::None;
                     u->rememberX = u->blockToX;
@@ -176,6 +229,7 @@ void World::updateAttackMoves() {
                 }
                 keep = false;
                 break;
+            }
             default:  // guarding already, carried, repairing ...: no longer attack-moving
                 keep = false;
                 break;
@@ -184,6 +238,9 @@ void World::updateAttackMoves() {
         if (keep) ++i;
         else attackMoves_.erase(attackMoves_.begin() + static_cast<std::ptrdiff_t>(i));
     }
+    // A patrol lives only with its attack-move record.
+    if (!patrols_.empty())
+        std::erase_if(patrols_, [&](const PatrolRoute& p) { return !isAttackMoving(p.side, p.unit); });
 }
 
 }  // namespace d2k::game

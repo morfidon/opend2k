@@ -18,7 +18,7 @@
 namespace d2k::game {
 
 // Version of the start description + order encoding; peers with another one cannot play together.
-inline constexpr std::uint32_t kMpProtocol = 12;  // 2: campaign co-op fields, pauses, leaver policy (Phase C); 3: co-op modes (own base);
+inline constexpr std::uint32_t kMpProtocol = 13;  // 2: campaign co-op fields, pauses, leaver policy (Phase C); 3: co-op modes (own base);
                                                 // 4: adaptive delay, pause configuration, resumed saves (startTick, absent players)
                                                 // 5: co-op briefing phase (LobbyState::briefPhase, LobbyPlayer::briefDone, LobbySettings::briefing)
                                                 // 6: content fingerprints in the lobby (LobbySettings::contentHash, LobbyPlayer::content / files), community maps and missions
@@ -30,6 +30,7 @@ inline constexpr std::uint32_t kMpProtocol = 12;  // 2: campaign co-op fields, p
                                                 //     world section (save v12), so the sync hashes of older builds differ
                                                 // 12: multiplayer-only units (Thumper, Grenadier, Stealth Raider, MP Sardaukar) are buildable in
                                                 //     skirmish / multiplayer (UpdateIcons 0x46c0b0), so what the AIs and players build differs
+                                                // 13: the Patrol order and lobby rule (mp_rules::kPatrol; World::patrols_ in the save's QOL tail)
 
 // One player's order in the stream. Issued while the world shows gameTicks() == T, it runs in
 // tick T + 1 + inputDelay on every peer. `player` is the issuing person (co-op shared command:

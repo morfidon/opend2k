@@ -735,6 +735,7 @@ inline constexpr std::uint32_t kAttackMove = 1u << 4;       // attack-move order
 inline constexpr std::uint32_t kUnlimitedOrders = 1u << 5;  // "Order limit": all selected units (else 64 as the original)
 inline constexpr std::uint32_t kTacticalPause = 1u << 6;    // pause requests (frontend / network layer)
 inline constexpr std::uint32_t kDynamicFog = 1u << 7;
+inline constexpr std::uint32_t kPatrol = 1u << 8;           // patrol orders (with attack-move: they are attack-moves)
 // (Cheats have no bit: always off in multiplayer - cheat orders are dropped.)
 }  // namespace mp_rules
 
@@ -828,6 +829,12 @@ struct AttackMove {
     int destX = 0, destY = 0;
     int phase = 0;
     int leashX = 0, leashY = 0;
+};
+// A patrol (not original; attack_move.cpp): the unit attack-moves between two tiles for ever. It
+// lives only while the unit's AttackMove record does (that record's dest is the end it heads for).
+struct PatrolRoute {
+    int side = 0, unit = kNoIndex, type = 0;
+    int ax = 0, ay = 0, bx = 0, by = 0;  // the two ends (a = where the order found the unit)
 };
 
 // What a smart order (World::smartOrder) did.
@@ -1073,6 +1080,15 @@ public:
     int orderGroupAttackMove(int side, int tileX, int tileY);
     const std::vector<AttackMove>& attackMoves() const { return attackMoves_; }
     bool isAttackMoving(int side, int unitIndex) const;
+    // Patrol (not original): an attack-move to the tile that, on arrival, turns round and attack-moves
+    // back to where the order found the unit, and so on until any other order (or the unit can no
+    // longer move). Unarmed units and aircraft just move there. Saved (World::patrols_, v14).
+    void orderPatrol(int side, int unitIndex, int tileX, int tileY);
+    int orderGroupPatrol(int side, int tileX, int tileY);
+    const std::vector<PatrolRoute>& patrols() const { return patrols_; }
+    bool isPatrolling(int side, int unitIndex) const;
+    // Whether the save's QOL tail (v14+, savegame.cpp) has anything to hold.
+    bool qolTailPresent() const { return !patrols_.empty(); }
 
     // ===================================================================================
     // "Unit movement: Modern" (not original; modern_move.cpp, docs/modern-movement.md): ground
@@ -1395,6 +1411,7 @@ public:
             BuildingAttackBuilding,  // 0x1f GenerateBuildingAttackBuildingOrder 0x459de0 (case 0xc)
             AttackMove,              // not original (attack_move.cpp); x/y = destination tile
             AppendMove,          // x/y = next ground waypoint
+            Patrol,              // not original (attack_move.cpp): x/y = the far end; the near end is the unit's tile
         } kind;
         int side, unitIndex, x, y;
         int targetSide = 0, targetIndex = kNoIndex;
@@ -1672,6 +1689,7 @@ private:
     void cancelMoveRoute(int side, int unit);
     void updateMoveRoutes();
     void processAttackMoveOrder(const Order& o);
+    void processPatrolOrder(const Order& o);
     void cancelAttackMove(int side, int unitIndex);
     void updateAttackMoves();  // before ModelUpdate: engage / resume / guard at the destination
     bool attackMoveAcquire(Unit& u, AttackMove& r);
@@ -1891,6 +1909,7 @@ private:
     std::vector<RallyPending> rallyPending_;
     std::vector<MoveRoute> moveRoutes_;
     std::vector<AttackMove> attackMoves_;    // not original (attack_move.cpp); saved from v9
+    std::vector<PatrolRoute> patrols_;       // not original (attack_move.cpp); saved from v14 (the QOL tail)
     // Modern movement (not original; modern_move.cpp): the switch is saved (v10: the world
     // section's modern tail); the rest is scratch rebuilt every tick, not saved.
     bool modernMovement_ = false;

@@ -590,6 +590,10 @@ void World::processOrder(const Order& o) {
         cancelMoveRoute(o.side, o.unitIndex);
         processAttackMoveOrder(o);
         return;  // not original (attack_move.cpp)
+    case Order::Patrol:
+        cancelMoveRoute(o.side, o.unitIndex);
+        processPatrolOrder(o);
+        return;  // not original (attack_move.cpp)
     default: break;
     }
     if (o.kind >= Order::CheatSetCredits) {  // not original (cheats.cpp)

@@ -66,6 +66,7 @@ bool World::orderAllowed(const Order& o) const {
     case Order::AutoInfinite:
     case Order::AutoRemove: return (mp_.rules & mp_rules::kExtendedQueue) != 0;
     case Order::AttackMove: return (mp_.rules & mp_rules::kAttackMove) != 0;
+    case Order::Patrol: return (mp_.rules & mp_rules::kAttackMove) && (mp_.rules & mp_rules::kPatrol);
     case Order::SetRallyPoint: return (mp_.rules & mp_rules::kRallyPoints) != 0;
     default: return true;
     }

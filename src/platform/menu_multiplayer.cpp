@@ -144,6 +144,7 @@ std::vector<std::pair<std::string, std::string>> mpRulesRows(const game::MpStart
     onOff("Dynamic fog of war", r::kDynamicFog, "Off", "On");
     onOff("Extended queue", r::kExtendedQueue, "Off", "On");
     onOff("Attack-move", r::kAttackMove, "Off", "On");
+    onOff("Patrol", r::kPatrol, "Off", "On");
     onOff("Unit limit", r::kUnlimitedUnits, "Original", "Unlimited");
     onOff("Tactical pause", r::kTacticalPause, "Off", "On");
     out.emplace_back(tr("Pauses per player"), m.unlimitedPauses() ? std::string(tr("Unlimited")) : std::to_string(m.pausesPerPlayer));
@@ -1679,6 +1680,7 @@ MenuResult Menu::pageLobby() {
         flag("Dynamic fog of war", game::mp_rules::kDynamicFog, "Off", "On", "When your troops leave, explored terrain stays on the map but enemy movements go out of sight.");
         flag("Extended queue", game::mp_rules::kExtendedQueue, "Off", "On", "Queue several units or repeat production continuously.");
         flag("Attack-move", game::mp_rules::kAttackMove, "Off", "On", "Let units engage enemies on the way to their destination.");
+        flag("Patrol", game::mp_rules::kPatrol, "Off", "On", "Let units attack-move back and forth between two points (W). Needs attack-move.");
         flag("Unit limit", game::mp_rules::kUnlimitedUnits, "Original", "Unlimited", "Keep or remove the original unit cap.");
         // Pausing: without the tactical pause the shared pause (anyone, the game stops, no orders); with it the host
         // sets who may pause, how long a pause may last and whether orders may be given while paused.

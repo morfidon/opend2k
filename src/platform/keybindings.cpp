@@ -9,6 +9,7 @@ constexpr KeyBinding kBindings[] = {
     {A::Stop, SDL_SCANCODE_S, false, S::Both, V::Any, true, "Stop"},
     {A::Deploy, SDL_SCANCODE_D, false, S::Both, V::Any, false, "Deploy (MCV, Devastator, thumper, saboteur)"},
     {A::AttackMove, SDL_SCANCODE_A, false, S::Both, V::Any, false, "Attack-move"},
+    {A::Patrol, SDL_SCANCODE_W, false, S::Both, V::Any, false, "Patrol (then click the far end)"},
     {A::Scatter, SDL_SCANCODE_X, false, S::Both, V::Any, true, "Scatter"},
     {A::Guard, SDL_SCANCODE_G, false, S::Both, V::Any, true, "Guard"},
     {A::Retreat, SDL_SCANCODE_R, false, S::Both, V::Any, true, "Retreat"},

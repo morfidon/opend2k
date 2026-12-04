@@ -747,6 +747,10 @@ game::GameEnd Session::endState() const { return myEndState(); }
 bool Session::ruleExtendedQueue() const {
     return mpGame() ? (world_->mpRules() & game::mp_rules::kExtendedQueue) != 0 : settings_.extendedQueue();
 }
+bool Session::rulePatrol() const {
+    return ruleAttackMove() && (!mpGame() || (world_->mpRules() & game::mp_rules::kPatrol) != 0);
+}
+
 bool Session::ruleAttackMove() const {
     return mpGame() ? (world_->mpRules() & game::mp_rules::kAttackMove) != 0 : settings_.attackMove;
 }
@@ -2286,7 +2290,9 @@ bool Session::attackMoveActive() const {
 }
 
 bool Session::attackMoveClick(float wx, float wy) {
+    const bool patrol = patrolPending() && rulePatrol();
     attackMoveArmed_ = false;
+    patrolArmed_ = false;
     game::World& world = *world_;
     const int side = playerSide_;
     const int tx = int(wx) >> 5, ty = int(wy) >> 5;
@@ -2310,7 +2316,8 @@ bool Session::attackMoveClick(float wx, float wy) {
             if (r != game::SmartOrder::None) return true;
         }
     }
-    if (world.orderGroupAttackMove(side, tx, ty) == 0) return false;  // the selected units (Order limit)
+    // Patrol (not original): the selected units attack-move there and back for ever.
+    if ((patrol ? world.orderGroupPatrol(side, tx, ty) : world.orderGroupAttackMove(side, tx, ty)) == 0) return false;  // (Order limit)
     orderFeedback(Feedback::AttackMove, wx, wy);
     unitResponse(true);
     return true;
@@ -2328,9 +2335,11 @@ bool Session::minimapOrder(float wx, float wy, bool smart) {
     const int tx = int(wx) >> 5, ty = int(wy) >> 5;
     if (!world.inBounds(tx, ty)) return false;
     const float cx = tx * 32.0f + 16, cy = ty * 32.0f + 16;
-    if (attackMoveActive()) {  // not original: attack-move there
+    if (attackMoveActive()) {  // not original: attack-move (or patrol) there
+        const bool patrol = patrolPending() && rulePatrol();
         attackMoveArmed_ = false;
-        if (world.orderGroupAttackMove(side, tx, ty) == 0) return false;
+        patrolArmed_ = false;
+        if ((patrol ? world.orderGroupPatrol(side, tx, ty) : world.orderGroupAttackMove(side, tx, ty)) == 0) return false;
         unitResponse(true);
         orderFeedback(Feedback::RadarAttackMove, cx, cy);
         return true;
@@ -2926,8 +2935,15 @@ void Session::handleEvent(const SDL_Event& ev) {
         // cancel; the original has no A hotkey); holding A while clicking works too (attackMoveHeld).
         if (e.key.scancode == actionScancode(KeyAction::AttackMove, keyContext()) && !e.key.repeat && ruleAttackMove() &&
             !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
-            if (attackMoveArmed_) attackMoveArmed_ = false;
+            if (attackMoveArmed_ && !patrolArmed_) attackMoveArmed_ = false;
             else if (anyUnitSelected() && placingType_ < 0 && cursorMode_ == 0) attackMoveArmed_ = true;
+            patrolArmed_ = false;
+        }
+        // Patrol (not original): W arms it like A (W again, Esc, a right click ... cancel), then a click on the far end.
+        if (e.key.scancode == actionScancode(KeyAction::Patrol, keyContext()) && !e.key.repeat && rulePatrol() &&
+            !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
+            if (patrolPending()) attackMoveArmed_ = patrolArmed_ = false;
+            else if (anyUnitSelected() && placingType_ < 0 && cursorMode_ == 0) attackMoveArmed_ = patrolArmed_ = true;
         }
         if (e.key.key == SDLK_ESCAPE) {
             if (cheatMenu_ && cheatMenu_->placing()) cheatMenu_->cancelPlacing();
@@ -2939,7 +2955,7 @@ void Session::handleEvent(const SDL_Event& ev) {
         // The table's keys (keybindings.cpp); not while the cheats page is up.
         if (!cheatsOpen_) {
             const KeyAction ka = resolveKey(e.key.scancode, SDL_GetModState(), keyContext());
-            if (ka != KeyAction::None && ka != KeyAction::AttackMove && ka != KeyAction::TurnLeft && ka != KeyAction::TurnRight &&
+            if (ka != KeyAction::None && ka != KeyAction::AttackMove && ka != KeyAction::Patrol && ka != KeyAction::TurnLeft && ka != KeyAction::TurnRight &&
                 ka != KeyAction::TiltUp && ka != KeyAction::TiltDown && (!e.key.repeat || ka == KeyAction::Stop) && doHotkey(ka))
                 break;
         }

@@ -550,6 +550,8 @@ private:
     // (wx, wy) - an enemy under the cursor is attacked as usual, anything else is an attack-move to
     // the cell. attackMoveHeld: the A key is down now (the keyboard state, so focus loss clears it).
     bool attackMoveArmed_ = false;
+    bool patrolArmed_ = false;  // with attackMoveArmed_: the armed click is a patrol (W), not an attack-move
+    bool patrolPending() const { return attackMoveArmed_ && patrolArmed_; }
     bool attackMoveHeld() const;
     bool attackMoveActive() const;
     bool attackMoveClick(float wx, float wy);
@@ -635,6 +637,7 @@ private:
     std::string chatText_;
     bool ruleExtendedQueue() const;
     bool ruleAttackMove() const;
+    bool rulePatrol() const;  // patrol orders (W): with attack-move; multiplayer: also the lobby's Patrol rule
     bool ruleCheats() const;
     bool ruleTacticalPause() const;
     int ruleTicksPerSecond() const;

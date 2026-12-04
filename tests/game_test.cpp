@@ -4264,6 +4264,78 @@ void testAttackMoveSaveRoundTrip() {
     CHECK(saveWorldState(*plain).size() > before.size());
 }
 
+// Patrol (not original; attack_move.cpp): an attack-move that turns round at each end; any other
+// order ends it; saved in the v14 QOL tail; deterministic over a save / load; a multiplayer world
+// drops the order unless the lobby has both Attack-move and Patrol.
+void testPatrol() {
+    CombatFixture f;
+    {
+        auto w = f.world(40, 12);
+        const int a = w->addUnit(0, kTank, 4, 5, 4, 5);
+        w->orderPatrol(0, a, 20, 5);
+        w->tick();
+        CHECK(w->isPatrolling(0, a) && w->isAttackMoving(0, a));
+        CHECK(w->patrols().size() == 1 && w->patrols()[0].ax == 4 && w->patrols()[0].bx == 20);
+        // Out to the far end, then back towards the start: it never stops to guard.
+        bool reachedB = false, backAtA = false;
+        for (int k = 0; k < 3000 && !backAtA; ++k) {
+            w->tick();
+            const Unit& u = w->sides()[0].units[a];
+            if (u.blockFromX == 20 && u.blockFromY == 5) reachedB = true;
+            if (reachedB && u.blockFromX == 4 && u.blockFromY == 5) backAtA = true;
+            CHECK(u.state != UnitState::Guarding);
+        }
+        std::printf("patrol: reached the far end %s, back at the start %s, still patrolling %s\n", reachedB ? "yes" : "no",
+                    backAtA ? "yes" : "no", w->isPatrolling(0, a) ? "yes" : "no");
+        CHECK(reachedB && backAtA && w->isPatrolling(0, a));
+        // Any other order ends it.
+        w->orderStop(0, a);
+        w->tick();
+        CHECK(!w->isPatrolling(0, a) && !w->isAttackMoving(0, a));
+        // An unarmed unit just moves (no route).
+        const int d = w->addUnit(0, kDummy, 4, 8, 4, 8);
+        w->orderPatrol(0, d, 12, 8);
+        w->tick();
+        CHECK(!w->isPatrolling(0, d));
+    }
+    // Saved while patrolling: the loaded world goes on exactly as the original.
+    auto make = [&]() {
+        auto w = f.world(40, 16);
+        w->addUnit(0, kTank, 3, 5, 3, 5);
+        w->addUnit(0, kTank, 3, 8, 3, 8);
+        w->addUnit(1, kDummy, 30, 6, 30, 6);
+        return w;
+    };
+    auto orders = [](World& w, std::uint32_t step) {
+        if (step == 2)
+            for (int i = w.sides()[0].firstUnit; i != -1; i = w.sides()[0].nextObject(i)) w.orderPatrol(0, i, 34, 7);
+    };
+    const RoundTripReport r = saveRoundTrip(make, 300, 1500, orders, 50);
+    reportRoundTrip("patrol", r);
+    CHECK(r.ok);
+    // A world that never patrolled saves the same bytes as version 13 (no QOL tail); one that does, more.
+    {
+        auto plain = make();
+        plain->orderAttackMove(0, plain->sides()[0].firstUnit, 30, 7);
+        plain->tick();
+        const auto am = saveWorldState(*plain);
+        auto pat = make();
+        pat->orderPatrol(0, pat->sides()[0].firstUnit, 30, 7);
+        pat->tick();
+        CHECK(saveWorldState(*pat).size() > am.size());
+    }
+    // Multiplayer: the order needs both lobby rules.
+    for (std::uint32_t rules : {mp_rules::kAttackMove, mp_rules::kAttackMove | mp_rules::kPatrol}) {
+        auto w = f.world(32, 12);
+        w->setHumanSides(0b011);
+        w->setMpRules(rules);
+        const int a = w->addUnit(0, kTank, 4, 5, 4, 5);
+        w->orderPatrol(0, a, 20, 5);
+        w->tick();
+        CHECK(w->isPatrolling(0, a) == ((rules & mp_rules::kPatrol) != 0));
+    }
+}
+
 // ---- Community extended event system (game/mission_ext.cpp, docs/extended-events.md) -------
 namespace ext {
 using Ev = std::array<std::uint8_t, formats::kMisEventSize>;
@@ -12232,6 +12304,7 @@ int main() {
         testAlertLog();
         testAffordEta();
         testAttackMove();
+        testPatrol();
         std::printf("%s\n", failures ? "QOL TESTS FAILED" : "qol tests passed");
         return failures ? 1 : 0;
     }
@@ -12515,6 +12588,7 @@ int main() {
     testQueuedMove();
     testAttackMove();
     testAttackMoveSaveRoundTrip();
+    testPatrol();
     testAutoQueueCounts();
     testAutoQueueOrder();
     testAutoQueueCancel();

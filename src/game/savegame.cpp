@@ -75,6 +75,7 @@ template <class T, class A> struct IsStdVector<std::vector<T, A>> : std::true_ty
 constexpr std::uint32_t kMaxElements = 1u << 20;
 constexpr std::uint32_t kModernTailMagic = 0x4E444F4D;  // "MODN"
 constexpr std::uint32_t kMpTailMagic = 0x4D4C5550;      // "PULM": several human sides (v11)
+constexpr std::uint32_t kQolTailMagic = 0x4C4F5150;     // "PQOL": patrols (v14) - present only when used
 
 
 struct CountAr {
@@ -302,6 +303,7 @@ struct SaveAccess {
     template <class Ar> static constexpr void io(Ar& ar, AttackMove& m) {
         ar(m.side, m.unit, m.type, m.destX, m.destY, m.phase, m.leashX, m.leashY);
     }
+    template <class Ar> static constexpr void io(Ar& ar, PatrolRoute& p) { ar(p.side, p.unit, p.type, p.ax, p.ay, p.bx, p.by); }
     template <class Ar> static constexpr void io(Ar& ar, Random& r) {
         std::uint32_t seed = r.seed();
         ar(seed);
@@ -364,7 +366,10 @@ struct SaveAccess {
             w.unlimitedObjects_ = false;  // older saves: the original 1000-slot pools
         }
         // (Always written when a later tail follows, so the reader knows where it ends.)
-        if (ar.version >= 9) ar.optionalTail(w.attackMoves_, w.modernMovement_ || w.mp_.active || !w.moveRoutes_.empty());  // absent when empty (Original)
+        // The QOL tail (v14) follows the optional lists: when it is there they are always written (empty
+        // or not), so the reader can tell where each ends.
+        const bool qol = w.qolTailPresent();
+        if (ar.version >= 9) ar.optionalTail(w.attackMoves_, w.modernMovement_ || w.mp_.active || !w.moveRoutes_.empty() || qol);  // absent when empty (Original)
         else w.attackMoves_.clear();
         // v10: Modern movement (not original): present only in Modern games, so an Original
         // game saves and hashes exactly as before.
@@ -383,8 +388,11 @@ struct SaveAccess {
         } else {
             w.mp_ = World::MpState{};
         }
-        if (ar.version >= 13) ar.optionalTail(w.moveRoutes_);
+        if (ar.version >= 13) ar.optionalTail(w.moveRoutes_, qol);
         else w.moveRoutes_.clear();
+        // v14: the QOL tail (not original): patrols. Absent unless used, so other games save and hash as v13.
+        if (ar.version >= 14 && ar.markedTail(kQolTailMagic, qol)) ar(w.patrols_);
+        else w.patrols_.clear();
     }
     template <class Ar> static constexpr void io(Ar& ar, World::MpState& m) {
         ar(m.active, m.humans, m.shroud, m.lowMoneyWarned, m.radarOnline, m.outcome, m.endHandled, m.rules, m.coopPartner);
@@ -615,6 +623,7 @@ D2K_SAVE_FIELDS(ScheduledReinforcement);
 D2K_SAVE_FIELDS(RallyPoint);
 D2K_SAVE_FIELDS(RallyPending);
 D2K_SAVE_FIELDS(AttackMove);
+D2K_SAVE_FIELDS(PatrolRoute);
 D2K_SAVE_FIELDS(ExtVariable);
 D2K_SAVE_FIELDS(ExtMission);
 D2K_SAVE_FIELDS(SaveAccess::MpState);
@@ -632,7 +641,7 @@ D2K_SAVE_SIZE(Bullet, 92);
 D2K_SAVE_SIZE(Explosion, 56);
 D2K_SAVE_SIZE(Side, 5120);  // (links: a vector since v8)
 D2K_SAVE_SIZE(PathFinder, 24068);
-D2K_SAVE_SIZE(World, 132312);  // (+8: netWorms_, not saved - from the setup; +248: MpState, saved in the multiplayer tail; viewSide_: presentation, not saved; Modern movement scratch: not saved; +8: Rules::ext and Rules::unlimitedObjects, not saved - set by the loader; orderUnitLimit_: a UI setting, not saved)
+D2K_SAVE_SIZE(World, 132336);  // (+24: patrols_, v14 QOL tail; +8: netWorms_, not saved - from the setup; +248: MpState, saved in the multiplayer tail; viewSide_: presentation, not saved; Modern movement scratch: not saved; +8: Rules::ext and Rules::unlimitedObjects, not saved - set by the loader; orderUnitLimit_: a UI setting, not saved)
 #undef D2K_SAVE_SIZE
 #endif
 

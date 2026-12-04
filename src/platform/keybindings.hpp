@@ -21,6 +21,7 @@ enum class KeyAction {
     Stop,               // S   original: GenerateStopOrder
     Deploy,             // D   not original (the original deploys by a second click on the unit)
     AttackMove,         // A   not original (the original's A = alliance request, network games only)
+    Patrol,             // W   not original: arm a patrol (then click the far end)
     Scatter,            // X   original: GenerateUnitScatterOrder
     Guard,              // G   original: guard order + GUARDING
     Retreat,            // R   original: retreat order + RETREAT
