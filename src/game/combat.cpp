@@ -757,12 +757,16 @@ Unit* World::changeUnitOwner(int fromSide, int toSide, int index, bool keepState
         if (std::uint32_t* f = linearCellFlags(n.blockToX, n.blockToY))
             *f = (*f & ~kOwnerMask) | static_cast<std::uint32_t>(toSide & 0xff) | kVehicle;
     n.flags |= kChangedOwner;
-    if (!vets_.empty())  // not original (veterancy.cpp): the rank goes with the vehicle
+    if (!vets_.empty()) {  // not original (veterancy.cpp): the rank goes with the vehicle
+        const int srcSide = fromSide & 7, dstSide = toSide & 7;
+        std::erase_if(vets_, [&](const VetRecord& v) { return v.side == dstSide && v.unit == nidx; });
         for (VetRecord& v : vets_)
-            if (v.side == (fromSide & 7) && v.unit == index && v.type == n.type) {
-                v.side = toSide & 7;
+            if (v.side == srcSide && v.unit == index && v.type == n.type) {
+                v.side = dstSide;
                 v.unit = nidx;
+                break;
             }
+    }
     unitAdjustState(u, UnitState::Dead);
     return &n;
 }

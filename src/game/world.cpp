@@ -847,6 +847,8 @@ void World::freeUnit(Side& side, Unit& u) {
     else if (t.specialBehavior == behaviour::kCarryall && !(u.flags & 0x800)) --side.carryallCount;
     if (t.specialBehavior == behaviour::kCarryall) --side.carryallsAlive;
     if (!moveRoutes_.empty()) cancelMoveRoute(side.id, u.index);
+    if (!vets_.empty())
+        std::erase_if(vets_, [&](const VetRecord& v) { return v.side == side.id && v.unit == u.index; });
     if (!attackMoves_.empty()) cancelAttackMove(side.id, u.index);  // not original (attack_move.cpp)
     if (!vets_.empty()) std::erase_if(vets_, [&](const VetRecord& v) { return v.side == side.id && v.unit == u.index; });
     u.state = UnitState::None;
