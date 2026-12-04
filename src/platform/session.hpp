@@ -349,6 +349,7 @@ private:
     void drawOffscreenThreat(const render::Camera& cam);
     void drawStatusOverlays(const game::World& world, const render::Camera& cam);
     void drawKillPopups(const game::World& world, const render::Camera& cam);  // "+1" over the player's killers
+    void drawWormWarnings(const game::World& world, const render::Camera& cam);  // sand tremor under a hunted unit
     void drawIdleHarvesterBadge(const game::World& world);
     void drawSpecialStatusPill(const game::World& world);
     void drawIdleArmyBadge(const game::World& world);

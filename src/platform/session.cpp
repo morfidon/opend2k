@@ -4715,6 +4715,70 @@ void Session::drawKillPopups(const game::World& world, const render::Camera& cam
     }
 }
 
+// Not original: a travelling worm (state 27) heads for its target cell; when one of the player's ground
+// units stands within a cell of it and the worm is in sight (not shrouded, inside the dynamic fog), the
+// sand under that unit trembles - jittering amber rings - and a "!" pulses over it, stronger and faster
+// as the worm closes in (from 12 cells away). Nothing is read that the worm's own visible wake would
+// not tell an attentive player; it only names the victim.
+void Session::drawWormWarnings(const game::World& world, const render::Camera& cam) {
+    if (classicUi() || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
+    const auto& T = world.rules().templates->bin;
+    const auto& me = world.sides()[std::size_t(playerSide_)];
+    const Uint64 nowMs = SDL_GetTicks();
+    for (int s = 0; s < int(world.sides().size()); ++s) {
+        const auto& side = world.sides()[std::size_t(s)];
+        for (int i = side.firstUnit; i >= 0; i = side.nextObject(i)) {
+            const auto& w = side.units[std::size_t(i)];
+            if (!w.alive || w.type < 0 || T.units[w.type].specialBehavior != game::behaviour::kSandworm) continue;
+            if (w.state != game::UnitState::Wandering || (w.flags & game::unit_flags::kCloaked)) continue;  // (deep: no wake)
+            if (world.shroudOf(playerSide_, w.blockFromX, w.blockFromY) != 0 || world.outsideSight(game::fixToPixel(w.posX), game::fixToPixel(w.posY)))
+                continue;
+            const float wx = float(game::fixToPixel(w.posX)), wy = float(game::fixToPixel(w.posY));
+            const float dist = std::hypot(float(w.targetX) * 32 + 16 - wx, float(w.targetY) * 32 + 16 - wy) / 32.0f;
+            if (dist > 12.0f) continue;
+            const float close = std::clamp(1.0f - dist / 12.0f, 0.0f, 1.0f);  // 0 far .. 1 at the maw
+            for (int j = me.firstUnit; j >= 0; j = me.nextObject(j)) {
+                const auto& u = me.units[std::size_t(j)];
+                if (!u.alive || u.state == game::UnitState::Dead || (u.flags & 0x140) || T.units[u.type].isInfantry) continue;  // (worms swallow vehicles)
+                if (std::abs(u.blockFromX - w.targetX) > 1 || std::abs(u.blockFromY - w.targetY) > 1) continue;
+                const float ux = float(game::fixToPixel(u.posX)), uy = float(game::fixToPixel(u.posY));
+                float sx = 0, sy = 0;
+                if (view3d()) {
+                    if (!view3d()->worldToScreen(ux, uy, 0.0f, sx, sy) || !std::isfinite(sx) || !std::isfinite(sy)) continue;
+                } else {
+                    sx = (ux - cam.x) * cam.zoom;
+                    sy = (uy - cam.y) * cam.zoom;
+                }
+                if (sx < -40 || sx > float(viewW_) + 40 || sy < -40 || sy > float(viewH_) + 40) continue;
+                const float scale = view3d() ? 1.0f : cam.zoom;
+                const float freq = 0.010f + 0.018f * close;  // faster tremor as it nears
+                SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+                for (int ring = 0; ring < 3; ++ring) {
+                    const float ph = std::fmod(float(nowMs) * freq * 0.12f + ring / 3.0f, 1.0f);
+                    const float rad = (8.0f + 14.0f * ph) * scale;
+                    const Uint8 a = Uint8(std::clamp(int((1.0f - ph) * (90 + 150 * close)), 0, 255));
+                    SDL_FPoint pts[33];
+                    for (int k = 0; k <= 32; ++k) {
+                        const float ang = float(k) * 6.2831853f / 32;
+                        // the jitter: the ring's edge shakes like sand on a drum skin
+                        const float jit = 1.0f + 0.12f * close * std::sin(ang * 7 + float(nowMs) * freq * 3.0f + ring);
+                        pts[k] = {sx + std::cos(ang) * rad * jit, sy + std::sin(ang) * rad * 0.62f * jit};
+                    }
+                    SDL_SetRenderDrawColor(r_, 255, 176, 64, a);
+                    SDL_RenderLines(r_, pts, 33);
+                }
+                const float pulse = 0.5f + 0.5f * std::sin(float(nowMs) * freq);
+                const float ts = skin_->ts() * (1.0f + 0.25f * close * pulse), tw = skin_->textW("!", ts, true), th = skin_->textH(ts);
+                const float shake = close * skin_->px(1.5f) * std::sin(float(nowMs) * 0.09f);
+                const SDL_FRect badge{std::round(sx - tw * 0.5f - skin_->px(3) + shake), std::round(sy - skin_->px(22.0f) - th), std::round(tw + skin_->px(6)), std::round(th)};
+                skin_->fill(badge, render::Colour{40, 20, 6, Uint8(160 + 80 * pulse)});
+                skin_->outline(badge, render::Colour{255, 176, 64, Uint8(170 + 85 * pulse)}, std::max(1.0f, skin_->px(1.0f)));
+                skin_->label("!", badge.x + skin_->px(3), badge.y, render::Colour{255, 214, 120, 255}, ts, true);
+            }
+        }
+    }
+}
+
 void Session::drawStatusOverlays(const game::World& world, const render::Camera& cam) {
     if (classicUi() || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size())) return;
     const Uint64 nowMs = SDL_GetTicks();
@@ -5766,6 +5830,7 @@ void Session::renderFrame(Ui& ui) {
     drawSuperweaponReticle(cam);
     drawStatusOverlays(world, cam);
     drawKillPopups(world, cam);
+    drawWormWarnings(world, cam);
     drawOffscreenThreat(cam);
     drawPlacement(world);
     if (settings_.rallyPoints && view3d()) {  // 3D: the same flag, projected onto the terrain
