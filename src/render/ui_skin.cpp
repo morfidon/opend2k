@@ -851,16 +851,24 @@ void UiSkin::clock(const Sprite* bright, const Sprite* grey, const SDL_FRect& ds
 void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mouseY, float maxX, float maxY) {
     if (lines.empty()) return;
     const Uint64 nowMs = SDL_GetTicks();
-    if (nowMs < tipLastCallMs_ || nowMs - tipLastCallMs_ > 500 || tipLastTitle_ != lines[0].text) {
+    const bool coldOpen = nowMs < tipLastCallMs_ || nowMs - tipLastCallMs_ > 260;
+    const bool titleChanged = tipLastTitle_ != lines[0].text;
+    const float dt = coldOpen ? 0.0f : std::clamp(float(nowMs - tipLastCallMs_) * 0.001f, 0.0f, 0.05f);
+    if (coldOpen || titleChanged) {
         tipStartMs_ = nowMs;
         tipLastTitle_ = lines[0].text;
+        tipGliding_ = !coldOpen && titleChanged && tipShownX_ >= 0.0f;
+        if (coldOpen) {
+            tipShownX_ = -1.0f;
+            tipShownY_ = -1.0f;
+        }
     }
     tipLastCallMs_ = nowMs;
     const float animT = std::clamp(float(nowMs >= tipStartMs_ ? nowMs - tipStartMs_ : 0) / 110.0f, 0.0f, 1.0f);
     const float eased = 1.0f - (1.0f - animT) * (1.0f - animT);
-    const float slideY = (1.0f - eased) * px(5.0f);
+    const float slideY = tipGliding_ ? 0.0f : (1.0f - eased) * px(5.0f);
     const float prevAlpha = alpha_;
-    alpha_ = prevAlpha * (0.15f + 0.85f * eased);
+    alpha_ = prevAlpha * (tipGliding_ ? (0.72f + 0.28f * eased) : (0.15f + 0.85f * eased));
 
     const float pad = px(5), lh = lineH() + px(2);
     const float iconH = std::max(lh, std::min(px(21), (maxY - 2 * pad - 4) / float(lines.size())));
@@ -872,16 +880,32 @@ void UiSkin::tooltip(const std::vector<TipLine>& lines, float mouseX, float mous
     }
     w += 2 * pad;
     // Left of the mouse (the panels are at the right / bottom), slightly below it; on screen.
-    float x = std::max(2.0f, std::min(mouseX - w - px(10), maxX - w - 2));
-    float y = mouseY + px(12);
-    if (y + h > maxY - 2) y = mouseY - h - px(6);
-    y = std::clamp(y + slideY, 2.0f, std::max(2.0f, maxY - h - 2.0f));
+    float targetX = std::max(2.0f, std::min(mouseX - w - px(10), maxX - w - 2));
+    float targetY = mouseY + px(12);
+    if (targetY + h > maxY - 2) targetY = mouseY - h - px(6);
+    targetY = std::clamp(targetY + slideY, 2.0f, std::max(2.0f, maxY - h - 2.0f));
+    if (tipShownX_ < 0.0f || dt <= 0.0f) {
+        tipShownX_ = targetX;
+        tipShownY_ = targetY;
+    } else {
+        const float blend = 1.0f - std::exp(-dt / 0.032f);
+        tipShownX_ += (targetX - tipShownX_) * blend;
+        tipShownY_ += (targetY - tipShownY_) * blend;
+        if (std::abs(targetX - tipShownX_) < 0.5f) tipShownX_ = targetX;
+        if (std::abs(targetY - tipShownY_) < 0.5f) tipShownY_ = targetY;
+    }
+    const float x = std::clamp(tipShownX_, 2.0f, std::max(2.0f, maxX - w - 2.0f));
+    const float y = std::clamp(tipShownY_, 2.0f, std::max(2.0f, maxY - h - 2.0f));
     const SDL_FRect box{std::round(x), std::round(y), std::round(w), std::round(h)};
     fill({box.x + px(1), box.y + px(2), box.w, box.h}, Colour{0, 0, 0, 120});  // drop shadow
     fill(box, Colour{30, 20, 13, 242});
     const float one = std::max(1.0f, std::round(k_ * 0.6f));
     outline(box, Colour{232, 168, 80, 200}, one);
-    fill({box.x + one, box.y + one, box.w - 2 * one, one}, Colour{255, 240, 210, 40});
+    // House-accent top highlight bar sweeping outward from center on open/switch.
+    const float barW = std::round((box.w - 2 * one) * (0.25f + 0.75f * eased));
+    const float barH = std::max(one, std::round(px(1.5f)));
+    fill({std::round(box.x + (box.w - barW) * 0.5f), box.y + one, barW, barH},
+         Colour{accent_.r, accent_.g, accent_.b, Uint8(std::clamp(int(175.0f + 70.0f * (1.0f - eased)), 0, 245))});
     float ty = box.y + pad;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         float tx = box.x + pad;

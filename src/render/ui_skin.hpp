@@ -155,6 +155,8 @@ private:
     std::string tipLastTitle_;
     Uint64 tipStartMs_ = 0;
     Uint64 tipLastCallMs_ = 0;
+    float tipShownX_ = -1.0f, tipShownY_ = -1.0f;
+    bool tipGliding_ = false;
 };
 
 }  // namespace d2k::render
