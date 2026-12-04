@@ -2493,6 +2493,9 @@ bool Session::overUi(float x, float y) const {
     if (!phone_ && !replay_ && idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
         x < idleHarvRect_.x + idleHarvRect_.w && y < idleHarvRect_.y + idleHarvRect_.h)
         return true;
+    if (!phone_ && !replay_ && specialPillRect_.w > 0 && x >= specialPillRect_.x && y >= specialPillRect_.y &&
+        x < specialPillRect_.x + specialPillRect_.w && y < specialPillRect_.y + specialPillRect_.h)
+        return true;
     if (phone_) {
         const SDL_FPoint p{x, y};
         return hud_->contains(x, y) || hud_->inDrawer(x, y) || SDL_PointInRectFloat(&p, &minimapArea_);
@@ -2904,6 +2907,23 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
+            if (button == SDL_BUTTON_LEFT && !phone_ && !replay_ && specialPillRect_.w > 0 && x >= specialPillRect_.x &&
+                y >= specialPillRect_.y && x < specialPillRect_.x + specialPillRect_.w && y < specialPillRect_.y + specialPillRect_.h) {
+                if (specialPillStarport_) {
+                    if (sidebar_) sidebar_->showStarport(true);
+                } else if (specialPillReady_ && specialPillBeh_ >= 0) {
+                    if (specialPillBeh_ == game::behaviour::kOrnithopter || specialPillBeh_ == game::behaviour::kDeathHand) {
+                        cursorMode_ = specialPillBeh_ == game::behaviour::kOrnithopter ? 4 : 5;
+                        weaponBehaviour_ = specialPillBeh_;
+                        placingType_ = -1;
+                    } else {
+                        world.orderSpecialWeapon(playerSide_, specialPillBeh_);
+                    }
+                } else if (sidebar_) {
+                    sidebar_->showUpgrades(true);
+                }
+                break;
+            }
             if (button == SDL_BUTTON_LEFT && !phone_ && !replay_ && idleHarvRect_.w > 0 && x >= idleHarvRect_.x && y >= idleHarvRect_.y &&
                 x < idleHarvRect_.x + idleHarvRect_.w && y < idleHarvRect_.y + idleHarvRect_.h) {
                 auto& me = world.sides()[std::size_t(playerSide_)];
@@ -4731,6 +4751,65 @@ void Session::drawIdleHarvesterBadge(const game::World& world) {
                  hot ? render::Colour{255, 242, 195, 255} : render::UiSkin::kWarn, ts, true);
 }
 
+void Session::drawSpecialStatusPill(const game::World& world) {
+    specialPillRect_ = {};
+    specialPillBeh_ = -1;
+    specialPillReady_ = false;
+    specialPillStarport_ = false;
+    if (classicUi() || phone_ || replay_ || paused_ || !skin_ || !sidebar_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size()))
+        return;
+
+    const auto& T = world.rules().templates->bin;
+    std::string label;
+    float progress = -1.0f;
+    for (const auto& q : world.unitQueues(playerSide_)) {
+        if (!q.active) continue;
+        const int beh = T.units[q.type].specialBehavior;
+        if (beh != game::behaviour::kSaboteur && beh != game::behaviour::kFremen &&
+            beh != game::behaviour::kOrnithopter && beh != game::behaviour::kDeathHand)
+            continue;
+        specialPillBeh_ = beh;
+        specialPillReady_ = q.ready;
+        progress = q.fraction;
+        const std::string name = sidebar_->unitName(world, q.type);
+        label = q.ready ? (name + ": " + render::tr("READY"))
+                        : (name + " " + std::to_string(std::clamp(int(q.fraction * 100.0f), 0, 99)) + "%");
+        if (q.ready) break;
+    }
+    if (label.empty() && world.starportBusy(playerSide_)) {
+        specialPillStarport_ = true;
+        label = render::tr("FRIGATE ON ITS WAY");
+    }
+    if (label.empty()) return;
+
+    const float ts = skin_->ts() * 0.9f;
+    const float tw = skin_->textW(label, ts, true), th = skin_->textH(ts);
+    const float padX = skin_->px(6.0f);
+    const float x0 = idleHarvRect_.w > 0 ? (idleHarvRect_.x + idleHarvRect_.w + skin_->px(5.0f)) : skin_->px(79.0f);
+    const float pillW = std::round(tw + 2 * padX);
+    if (x0 + pillW > float(viewW_) - skin_->px(200.0f)) return;  // avoid colliding with top-right readouts on narrow windows
+    const SDL_FRect rc{std::round(x0), std::round(skin_->px(3.0f)), pillW, std::round(skin_->px(17.0f))};
+    specialPillRect_ = rc;
+
+    const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
+    const float pulse = 0.5f + 0.5f * std::sin(float(SDL_GetTicks()) * 0.01f);
+    skin_->fill(rc, hot ? render::Colour{52, 38, 18, 240} : render::Colour{28, 20, 13, 225});
+    if (progress >= 0.0f && !specialPillReady_) {
+        const float bh = std::max(2.0f, skin_->px(2.0f));
+        const render::Colour ac = skin_->accent();
+        skin_->fill({rc.x + 1, rc.y + rc.h - bh - 1, std::round((rc.w - 2) * std::clamp(progress, 0.0f, 1.0f)), bh},
+                    render::Colour{ac.r, ac.g, ac.b, 220});
+    }
+    const render::Colour rim = specialPillReady_ ? render::Colour{110, 245, 110, Uint8(150 + 105 * pulse)}
+                             : specialPillStarport_ ? render::Colour{255, 195, 72, Uint8(130 + 95 * pulse)}
+                                                    : render::Colour{170, 135, 82, 200};
+    skin_->outline(rc, rim, std::max(1.0f, skin_->px(1.1f)));
+    const render::Colour txtCol = specialPillReady_ ? render::UiSkin::kGood
+                                : specialPillStarport_ ? render::UiSkin::kWarn
+                                                       : render::UiSkin::kSand;
+    skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f, txtCol, ts, true);
+}
+
 void Session::drawHoverInfoPill(const game::World& world) {
     if (classicUi() || phone_ || paused_ || !skin_ || !sidebar_ || cursorMode_ != 0 || placingType_ >= 0 || leftDown_ || dragging_) {
         hoverInfoKey_ = 0;
@@ -5700,6 +5779,7 @@ void Session::renderFrame(Ui& ui) {
                    mouseX_, mouseY_);
     drawControlGroups();
     drawIdleHarvesterBadge(world);
+    drawSpecialStatusPill(world);
     drawHoverInfoPill(world);
     if (!classic && skin_ && !toastText_.empty()) {
         const Uint64 nowMs = SDL_GetTicks();

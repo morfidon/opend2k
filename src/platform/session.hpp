@@ -348,6 +348,7 @@ private:
     void drawOffscreenThreat(const render::Camera& cam);
     void drawStatusOverlays(const game::World& world, const render::Camera& cam);
     void drawIdleHarvesterBadge(const game::World& world);
+    void drawSpecialStatusPill(const game::World& world);
     void drawHoverInfoPill(const game::World& world);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
@@ -709,6 +710,10 @@ private:
     SDL_FRect threatArrowRect_{};
     SDL_FRect idleHarvRect_{};
     int idleHarvCursor_ = -1;
+    SDL_FRect specialPillRect_{};
+    int specialPillBeh_ = -1;
+    bool specialPillReady_ = false;
+    bool specialPillStarport_ = false;
     struct CamBookmark {
         bool set = false;
         float wx = 0, wy = 0;
