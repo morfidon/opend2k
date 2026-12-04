@@ -2496,6 +2496,9 @@ bool Session::overUi(float x, float y) const {
     if (!phone_ && !replay_ && specialPillRect_.w > 0 && x >= specialPillRect_.x && y >= specialPillRect_.y &&
         x < specialPillRect_.x + specialPillRect_.w && y < specialPillRect_.y + specialPillRect_.h)
         return true;
+    if (!phone_ && !replay_ && idleArmyRect_.w > 0 && x >= idleArmyRect_.x && y >= idleArmyRect_.y &&
+        x < idleArmyRect_.x + idleArmyRect_.w && y < idleArmyRect_.y + idleArmyRect_.h)
+        return true;
     if (phone_) {
         const SDL_FPoint p{x, y};
         return hud_->contains(x, y) || hud_->inDrawer(x, y) || SDL_PointInRectFloat(&p, &minimapArea_);
@@ -2907,6 +2910,31 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
+            if (button == SDL_BUTTON_LEFT && !phone_ && !replay_ && idleArmyRect_.w > 0 && x >= idleArmyRect_.x &&
+                y >= idleArmyRect_.y && x < idleArmyRect_.x + idleArmyRect_.w && y < idleArmyRect_.y + idleArmyRect_.h) {
+                auto& me = world.sides()[std::size_t(playerSide_)];
+                const auto& T = world.rules().templates->bin;
+                int first = -1, next = -1;
+                bool seenCursor = false;
+                for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
+                    const auto& u = me.units[std::size_t(i)];
+                    if (!u.alive || u.state != game::UnitState::Idle || (u.flags & game::unit_flags::kExcluded)) continue;
+                    const auto& ut = T.units[u.type];
+                    if (ut.primaryWeapon < 0 || ut.specialBehavior != 0) continue;
+                    if (first < 0) first = i;
+                    if (seenCursor && next < 0) next = i;
+                    if (i == idleArmyCursor_) seenCursor = true;
+                }
+                const int pick = next >= 0 ? next : first;
+                if (pick >= 0) {
+                    idleArmyCursor_ = pick;
+                    deselectAll();
+                    me.units[std::size_t(pick)].selected = true;
+                    glideViewOn(float(game::fixToPixel(me.units[std::size_t(pick)].posX)),
+                                float(game::fixToPixel(me.units[std::size_t(pick)].posY)));
+                }
+                break;
+            }
             if (button == SDL_BUTTON_LEFT && !phone_ && !replay_ && specialPillRect_.w > 0 && x >= specialPillRect_.x &&
                 y >= specialPillRect_.y && x < specialPillRect_.x + specialPillRect_.w && y < specialPillRect_.y + specialPillRect_.h) {
                 if (specialPillStarport_) {
@@ -4810,6 +4838,39 @@ void Session::drawSpecialStatusPill(const game::World& world) {
     skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f, txtCol, ts, true);
 }
 
+void Session::drawIdleArmyBadge(const game::World& world) {
+    idleArmyRect_ = {};
+    if (classicUi() || phone_ || replay_ || paused_ || !skin_ || playerSide_ < 0 || playerSide_ >= int(world.sides().size()))
+        return;
+    const auto& me = world.sides()[std::size_t(playerSide_)];
+    const auto& T = world.rules().templates->bin;
+    int idleCount = 0;
+    for (int i = me.firstUnit; i >= 0; i = me.nextObject(i)) {
+        const auto& u = me.units[std::size_t(i)];
+        if (!u.alive || u.state != game::UnitState::Idle || (u.flags & game::unit_flags::kExcluded)) continue;
+        const auto& ut = T.units[u.type];
+        if (ut.primaryWeapon >= 0 && ut.specialBehavior == 0) ++idleCount;
+    }
+    if (idleCount == 0) return;
+
+    const std::string label = render::trf("IDLE UNITS: %d", idleCount);
+    const float ts = skin_->ts() * 0.9f;
+    const float tw = skin_->textW(label, ts, true), th = skin_->textH(ts);
+    const float padX = skin_->px(6.0f);
+    float x0 = skin_->px(79.0f);
+    if (idleHarvRect_.w > 0) x0 = std::max(x0, idleHarvRect_.x + idleHarvRect_.w + skin_->px(5.0f));
+    if (specialPillRect_.w > 0) x0 = std::max(x0, specialPillRect_.x + specialPillRect_.w + skin_->px(5.0f));
+    const float pillW = std::round(tw + 2 * padX);
+    if (x0 + pillW > float(viewW_) - skin_->px(200.0f)) return;
+    const SDL_FRect rc{std::round(x0), std::round(skin_->px(3.0f)), pillW, std::round(skin_->px(17.0f))};
+    idleArmyRect_ = rc;
+    const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
+    skin_->fill(rc, hot ? render::Colour{48, 36, 22, 238} : render::Colour{26, 20, 14, 215});
+    const render::Colour ac = skin_->accent();
+    skin_->outline(rc, hot ? render::UiSkin::kGold : render::Colour{ac.r, ac.g, ac.b, 190}, std::max(1.0f, skin_->px(1.0f)));
+    skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f, hot ? render::UiSkin::kGold : render::UiSkin::kSand, ts, true);
+}
+
 void Session::drawHoverInfoPill(const game::World& world) {
     if (classicUi() || phone_ || paused_ || !skin_ || !sidebar_ || cursorMode_ != 0 || placingType_ >= 0 || leftDown_ || dragging_) {
         hoverInfoKey_ = 0;
@@ -5780,6 +5841,7 @@ void Session::renderFrame(Ui& ui) {
     drawControlGroups();
     drawIdleHarvesterBadge(world);
     drawSpecialStatusPill(world);
+    drawIdleArmyBadge(world);
     drawHoverInfoPill(world);
     if (!classic && skin_ && !toastText_.empty()) {
         const Uint64 nowMs = SDL_GetTicks();

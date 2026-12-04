@@ -349,6 +349,7 @@ private:
     void drawStatusOverlays(const game::World& world, const render::Camera& cam);
     void drawIdleHarvesterBadge(const game::World& world);
     void drawSpecialStatusPill(const game::World& world);
+    void drawIdleArmyBadge(const game::World& world);
     void drawHoverInfoPill(const game::World& world);
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
@@ -714,6 +715,8 @@ private:
     int specialPillBeh_ = -1;
     bool specialPillReady_ = false;
     bool specialPillStarport_ = false;
+    SDL_FRect idleArmyRect_{};
+    int idleArmyCursor_ = -1;
     struct CamBookmark {
         bool set = false;
         float wx = 0, wy = 0;

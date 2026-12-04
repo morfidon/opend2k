@@ -47,6 +47,7 @@
 {"IDLE HARV: %d", "WOLNE ŻNIWIARKI: %d"},
 {"Camera %d saved", "Widok %d zapisany"},
 {"Repairing %d%%", "Naprawa %d%%"},
+{"IDLE UNITS: %d", "WOLNE JEDNOSTKI: %d"},
 {"Click to show this tab", "Kliknij, aby otworzyć zakładkę"},
 {"Nothing to build here yet", "Brak dostępnych konstrukcji"},
 {"Scroll", "Przewiń"},
