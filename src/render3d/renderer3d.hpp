@@ -17,6 +17,7 @@
 
 #include "formats/templates.hpp"
 #include "render/control_groups.hpp"
+#include "render/health_trail.hpp"
 #include "render/effect_anchors.hpp"
 #include "render/storm_gusts.hpp"
 #include "render/storm_lightning.hpp"
@@ -696,6 +697,7 @@ private:
 public:
     int lastCinematicParticles() const { return cine_ ? cine_->count() : 0; }
 private:
+    render::HealthTrailCache healthTrail_;
 };
 
 }  // namespace d2k::render3d

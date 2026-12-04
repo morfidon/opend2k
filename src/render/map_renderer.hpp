@@ -8,6 +8,7 @@
 #include "render/effect_anchors.hpp"
 #include "render/effects.hpp"
 #include "render/lighting.hpp"
+#include "render/health_trail.hpp"
 #include "render/sprites.hpp"
 #include "render/storm_gusts.hpp"
 #include "render/storm_lightning.hpp"
@@ -212,7 +213,8 @@ private:
     void drawSelection(const game::World& w, const game::Unit& u, const Camera& cam);
     void drawHealthBars(const game::World& w, const Camera& cam);
     void drawPipRow(float x, float y, float w, float h, int filled, int n, float z);
-    void drawBar(float x, float y, float w, float h, float frac);
+    void drawBar(float x, float y, float w, float h, float frac, float trailFrac = 0.0f);
+    HealthTrailCache healthTrail_;
     void drawClassicUnitSelection(const game::World& w, const game::Unit& u, const Camera& cam);
     void drawClassicBuildingSelection(const game::World& w, const game::Building& b, const Sprite* main,
                                       const Camera& cam);

@@ -3991,16 +3991,11 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
     frameWorld_ = &w;
     frameShroud_ = o.showShroud;
     infScale_ = o.infantryScale;
-    auto bar = [&](float cx, float y, float halfW, float h, float frac) {
+    auto bar = [&](float cx, float y, float halfW, float h, float frac, float trailFrac) {
         const SDL_FRect back{std::round(cx - halfW), std::round(y), std::round(2 * halfW), std::round(h)};
-        SDL_SetRenderDrawColor(r_, 0, 0, 0, 180);
-        SDL_RenderFillRect(r_, &back);
-        if (frac > 0.5f) SDL_SetRenderDrawColor(r_, 40, 220, 60, 255);
-        else if (frac > 0.25f) SDL_SetRenderDrawColor(r_, 240, 200, 40, 255);
-        else SDL_SetRenderDrawColor(r_, 230, 40, 30, 255);
-        const SDL_FRect fill{back.x, back.y, std::round(back.w * frac), back.h};
-        SDL_RenderFillRect(r_, &fill);
+        render::drawHealthBarWithTrail(r_, back.x, back.y, back.w, back.h, frac, trailFrac);
     };
+    healthTrail_.beginFrame(SDL_GetTicks());
     for (const auto& side : w.sides()) {
         const bool allBars = o.healthBars == 2 || (o.repairHealthBars && side.id == o.playerSide);
         // Buildings: as 2D Enhanced (MapRenderer::drawHealthBars): selected ones always, others
@@ -4033,7 +4028,8 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
             const float z = std::round(std::clamp(std::sqrt(ppw), 1.0f, 2.0f) * 2) / 2;
             const float halfW = std::max(10.0f, (fw * 16.0f - 3) * ppw), barH = std::round(3 * z);
             const float barY = sy - 4 * z - (mh >= 0 ? barH : 0);
-            bar(sx, barY, halfW, barH, frac);
+            const float trail = healthTrail_.trailFor(render::HealthTrailCache::buildingKey(b.side, i, b.tileX, b.tileY, b.type), frac);
+            bar(sx, barY, halfW, barH, frac, trail);
             if (b.selected && b.side == o.playerSide && side.maxStorage > 0 &&
                 (t.specialBehavior == game::building_behaviour::kRefinery || t.specialBehavior == game::building_behaviour::kSilo)) {
                 // The original's selected-building pips: N - 1 slots, filled = min(spice * N / capacity, N - 1).
@@ -4082,9 +4078,11 @@ void Renderer3D::drawOverlays(const game::World& w, const Options& o) {
             const float mh = models_ && models_->active() ? models_->unitModelHeight(u.type) : -1.0f;
             float tx = 0, ty = 0;
             if (mh >= 0 && cam_.project(Vec3{base.x, base.y + mh + 3, base.z}, tx, ty)) lift = std::max(lift, sy - ty + 2 * z);
-            if (showBar)
-                bar(sx, sy - lift - 3 * z, h * ppw, std::round(3 * z),
-                    std::clamp(float(u.health) / float(t.hitPoints), 0.f, 1.f));
+            if (showBar) {
+                const float uFrac = std::clamp(float(u.health) / float(t.hitPoints), 0.f, 1.f);
+                const float uTrail = healthTrail_.trailFor(render::HealthTrailCache::unitKey(u.side, u.index, u.bornTick), uFrac);
+                bar(sx, sy - lift - 3 * z, h * ppw, std::round(3 * z), uFrac, uTrail);
+            }
             // Control-group badge left of the bar (render/group_badge.hpp).
             if (badge)
                 render::drawGroupBadge(r_, o.groupFont, grp, std::round(sx - h * ppw) - std::round(2 * z),

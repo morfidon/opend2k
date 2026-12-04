@@ -3,6 +3,7 @@
 
 #include "render/side_colour.hpp"
 #include "platform/pointer.hpp"
+#include "render/health_trail.hpp"
 #include "render/map_renderer.hpp"
 #include "render/target_log.hpp"
 
@@ -240,6 +241,7 @@ void MapRenderer::draw(const game::World& w, const game::Scenario& s, const Came
         wild2d_->draw(*wildlife, w, cam, viewW, viewH, 0, wildlifeSun, lighting && !lighting->identity ? lighting->spec : 1.0f);
     }
 
+    healthTrail_.beginFrame(SDL_GetTicks());
     // Pass B (AddToDisplayList 0x42aa90): buildings and ground units sorted by anchor Y.
     // Insertion order is side 0..7, per side buildings then units; an entry is inserted
     // *before* existing entries with an equal key, i.e. ties resolve latest-first.
@@ -2438,16 +2440,9 @@ void MapRenderer::drawPipRow(float x, float y, float w, float h, int filled, int
     }
 }
 
-// A thin health bar: dark back, green -> yellow -> red fill (as the unit selection bar).
-void MapRenderer::drawBar(float x, float y, float bw, float bh, float frac) {
-    const SDL_FRect back{x, y, bw, bh};
-    SDL_SetRenderDrawColor(r_, 0, 0, 0, 180);
-    SDL_RenderFillRect(r_, &back);
-    if (frac > 0.5f) SDL_SetRenderDrawColor(r_, 40, 220, 60, 255);
-    else if (frac > 0.25f) SDL_SetRenderDrawColor(r_, 240, 200, 40, 255);
-    else SDL_SetRenderDrawColor(r_, 230, 40, 30, 255);
-    const SDL_FRect bar{x, y, std::round(bw * frac), bh};
-    SDL_RenderFillRect(r_, &bar);
+// A thin health bar: dark back, optional delayed damage trail, green -> yellow -> red fill.
+void MapRenderer::drawBar(float x, float y, float bw, float bh, float frac, float trailFrac) {
+    drawHealthBarWithTrail(r_, x, y, bw, bh, frac, trailFrac);
 }
 
 // Enhanced: building health bars (selected ones always, others per Damaged / Always) with
@@ -2525,7 +2520,8 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
                         SDL_RenderTexture(r_, sp->texture, nullptr, &d);
                     }
             }
-            drawBar(left, top, width, std::round(3 * z), frac);
+            const float trail = healthTrail_.trailFor(HealthTrailCache::buildingKey(b.side, i, b.tileX, b.tileY, b.type), frac);
+            drawBar(left, top, width, std::round(3 * z), frac, trail);
             // Own refinery (16) / silo (8): the side's spice storage as pips under the bar, the
             // original's selected-building pips (N - 1 slots, filled = min(spice * N / capacity, N - 1)).
             if (b.selected && b.side == playerSide && side.maxStorage > 0 &&
@@ -2565,8 +2561,9 @@ void MapRenderer::drawHealthBars(const game::World& w, const Camera& cam) {
             const float cx = std::round(bx * zoom - ox);
             const float cy = std::round(by * zoom - oy);
             const float h = std::round(half * zoom);
-            drawBar(cx - h, cy - h - std::round(5 * z), 2 * h, std::round(3 * z),
-                    std::clamp(float(u.health) / float(t.hitPoints), 0.f, 1.f));
+            const float uFrac = std::clamp(float(u.health) / float(t.hitPoints), 0.f, 1.f);
+            const float uTrail = healthTrail_.trailFor(HealthTrailCache::unitKey(u.side, u.index, u.bornTick), uFrac);
+            drawBar(cx - h, cy - h - std::round(5 * z), 2 * h, std::round(3 * z), uFrac, uTrail);
         }
     }
 }
@@ -2594,14 +2591,8 @@ void MapRenderer::drawSelection(const game::World& w, const game::Unit& unit, co
         }
     const auto& t = templates_.bin.units[unit.type];
     const float frac = t.hitPoints ? std::clamp(float(unit.health) / float(t.hitPoints), 0.f, 1.f) : 1.f;
-    const SDL_FRect back{cx - h, cy - h - std::round(5 * z), 2 * h, std::round(3 * z)};
-    const SDL_FRect bar{back.x, back.y, back.w * frac, back.h};
-    SDL_SetRenderDrawColor(r_, 0, 0, 0, 180);
-    SDL_RenderFillRect(r_, &back);
-    if (frac > 0.5f) SDL_SetRenderDrawColor(r_, 40, 220, 60, 255);
-    else if (frac > 0.25f) SDL_SetRenderDrawColor(r_, 240, 200, 40, 255);
-    else SDL_SetRenderDrawColor(r_, 230, 40, 30, 255);
-    SDL_RenderFillRect(r_, &bar);
+    const float trail = healthTrail_.trailFor(HealthTrailCache::unitKey(unit.side, unit.index, unit.bornTick), frac);
+    drawBar(cx - h, cy - h - std::round(5 * z), 2 * h, std::round(3 * z), frac, trail);
     // Own harvester: spice load (Unit +0x29, 0..7 blobs) as 7 pips under the box, green when
     // loaded and black when empty like the 7 classic pips (BlitVehicles 0x428e30, behaviour 1).
     if (t.specialBehavior == 1 && unit.side == playerSide)
