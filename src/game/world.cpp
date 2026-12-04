@@ -1433,7 +1433,7 @@ void World::updateWormWandering(Unit& u) {
         const int de = t.deathExplosion;
         if (de >= 0 && static_cast<std::size_t>(de) < explosionCount())
             playSound(explosionTemplate(de).sound, px2 / 32, py2 / 32);
-        mentat(vs, "WORMATTACK", true);
+        mentatAt(vs, "WORMATTACK", true, 0, px2, py2);
         addExplosion(u.side, static_cast<std::uint8_t>(de), px2, py2, 0);
         addExplosion(u.side, static_cast<std::uint8_t>(de + 1), px2, py2, 0);
         ++u.byte29;  // units eaten

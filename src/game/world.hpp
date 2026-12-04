@@ -1704,6 +1704,14 @@ private:
         sounds_.push_back(mentatEvent(name, queue, throttle, priority));
         sounds_.back().side = side;
     }
+    // As mentat, with the map pixel it is about (not original: presentation only, the frontend's
+    // alert log and radar marks read spotX / spotY; the speech itself stays global).
+    void mentatAt(int side, const char* name, bool queue, int throttle, int spotX, int spotY) {
+        if (!isHuman(side)) return;
+        mentat(side, name, queue, throttle);
+        sounds_.back().spotX = spotX;
+        sounds_.back().spotY = spotY;
+    }
     static SoundEvent mentatEvent(const char* name, bool queue, int throttle = 0, int priority = 0) {
         SoundEvent e{-1, name};
         e.house = true;

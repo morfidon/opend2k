@@ -18,6 +18,7 @@
 #include "formats/vars.hpp"
 #include "game/geometry.hpp"
 #include "render/camera_smooth.hpp"
+#include "render/alert_log.hpp"
 #include "render/pan_slide.hpp"
 #include "render/control_groups.hpp"
 #include "render/cursor.hpp"
@@ -7644,6 +7645,33 @@ void testPanSlide() {
     }
 }
 
+// QOL (not original, presentation only): the alert history merges repeats of one fight, keeps the
+// newest first, caps its length and drops entries after kShowMs.
+void testAlertLog() {
+    using d2k::render::AlertLog;
+    AlertLog log;
+    AlertLog::Kind k{};
+    CHECK(AlertLog::kindOf("UNDERATTACK", k) && k == AlertLog::Kind::BaseAttack);
+    CHECK(AlertLog::kindOf("WORMATTACK", k) && k == AlertLog::Kind::Worm);
+    CHECK(!AlertLog::kindOf("UNITREADY", k));
+    log.add(AlertLog::Kind::BaseAttack, 1000, 1000, 100);
+    log.add(AlertLog::Kind::BaseAttack, 1050, 990, 2000);  // the same fight: merged
+    CHECK(log.n == 1 && log.e[0].count == 2 && log.e[0].firstMs == 100 && log.e[0].lastMs == 2000);
+    log.add(AlertLog::Kind::BaseAttack, 3000, 1000, 2500);  // another place: a new entry, first
+    CHECK(log.n == 2 && log.e[0].x == 3000 && log.e[1].x == 1050);
+    log.add(AlertLog::Kind::BaseAttack, 1010, 1000, 3000);  // the old fight again: refreshed, moved to the front
+    CHECK(log.n == 2 && log.e[0].count == 3 && log.e[1].x == 3000);
+    log.add(AlertLog::Kind::Worm, 1010, 1000, 3100);  // another kind at the same place: its own entry
+    CHECK(log.n == 3 && log.e[0].kind == AlertLog::Kind::Worm);
+    for (int i = 0; i < 6; ++i) log.add(AlertLog::Kind::HarvesterAttack, i * 1000, 5000, 4000 + std::uint64_t(i));
+    CHECK(log.n == AlertLog::kMax && log.e[0].x == 5000 && log.e[AlertLog::kMax - 1].x == 1000);
+    log.add(AlertLog::Kind::HarvesterAttack, 0, 5000, 4000 + AlertLog::kMergeMs + 10);  // too late to merge
+    CHECK(log.e[0].count == 1 && log.e[0].x == 0);
+    CHECK(AlertLog::alpha(log.e[0], log.e[0].lastMs) == 1.0f);
+    log.expire(log.e[0].lastMs + AlertLog::kShowMs + 1);
+    CHECK(log.n == 0);
+}
+
 void testCameraSmooth() {
     using d2k::render::CameraSmoother;
     {
@@ -12183,6 +12211,11 @@ void testUserDataAndPackLayout() {
 }
 
 int main() {
+    if (std::getenv("D2K_TEST_QOL_ONLY")) {  // the QOL / gameplay addition tests alone
+        testAlertLog();
+        std::printf("%s\n", failures ? "QOL TESTS FAILED" : "qol tests passed");
+        return failures ? 1 : 0;
+    }
     if (std::getenv("D2K_TEST_PANSLIDE_ONLY")) { testPanSlide(); std::printf("%s\n", failures ? "FAILED" : "panslide ok"); return failures ? 1 : 0; }
     if (std::getenv("D2K_TEST_MPUNITS_ONLY")) { testMultiplayerOnlyUnits(); std::printf("%s\n", failures ? "FAILED" : "mpunits ok"); return failures ? 1 : 0; }
     if (std::getenv("D2K_TEST_MCV_ONLY")) { testMcvReinforcementDeploys(); std::printf("%s\n", failures ? "FAILED" : "mcv ok"); return failures ? 1 : 0; }
@@ -12337,6 +12370,7 @@ int main() {
     testRandom();
     testLighting();
     testCameraSmooth();
+    testAlertLog();
     testPanSlide();
     testScrollClassifier();
     testUserDataAndPackLayout();

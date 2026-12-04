@@ -368,6 +368,7 @@ void Session::toGameEvent(SDL_Event& e) const {
 
 void Session::createWorld() {
     radarAlarm_ = {};
+    alertLog_.clear();
     camBookmarks_ = {};
     toastText_.clear();
     toastUntilMs_ = 0;
@@ -768,6 +769,7 @@ void Session::cycleViewSide() {
             for (int i = side.firstBuilding; i != -1; i = side.nextObject(i)) side.buildings[i].selected = false;
         }
         radarAlarm_ = {};
+    alertLog_.clear();
     camBookmarks_ = {};
     toastText_.clear();
     toastUntilMs_ = 0;
@@ -811,6 +813,7 @@ bool Session::saveToSlot(int slot, std::string& error, const std::string& name) 
 
 void Session::applySave(const game::SaveMeta& meta, std::span<const std::uint8_t> worldSection) {
     radarAlarm_ = {};
+    alertLog_.clear();
     camBookmarks_ = {};
     toastText_.clear();
     toastUntilMs_ = 0;
@@ -1712,6 +1715,7 @@ void Session::playSoundEvents(const game::World& world) {
         if (event.side == playerSide_ && event.house && event.spotX >= 0) {
             if (event.onScreen && !view.contains(event.spotX, event.spotY)) continue;
             const std::string_view name(event.name);
+            if (render::AlertLog::Kind k; render::AlertLog::kindOf(name, k)) alertLog_.add(k, event.spotX, event.spotY, SDL_GetTicks());
             if (name == "UNDERATTACK")
                 radarAlarm_ = {event.spotX, event.spotY, SDL_GetTicks(), render::RadarAlarm::Kind::Attack};
             else if (name == "WORMSIGN")
@@ -2499,6 +2503,7 @@ bool Session::overUi(float x, float y) const {
     if (!phone_ && !replay_ && idleArmyRect_.w > 0 && x >= idleArmyRect_.x && y >= idleArmyRect_.y &&
         x < idleArmyRect_.x + idleArmyRect_.w && y < idleArmyRect_.y + idleArmyRect_.h)
         return true;
+    if (alertRowAt(x, y) >= 0) return true;
     if (phone_) {
         const SDL_FPoint p{x, y};
         return hud_->contains(x, y) || hud_->inDrawer(x, y) || SDL_PointInRectFloat(&p, &minimapArea_);
@@ -2912,6 +2917,13 @@ void Session::handleEvent(const SDL_Event& ev) {
         if (!classicUi()) {
             const float x = e.button.x, y = e.button.y;
             const int button = e.button.button;
+            if (button == SDL_BUTTON_LEFT) {
+                if (const int row = alertRowAt(x, y); row >= 0) {
+                    const auto& a = alertLog_.e[std::size_t(alertRowRef_[std::size_t(row)])];
+                    glideViewOn(float(a.x), float(a.y));
+                    break;
+                }
+            }
             if (button == SDL_BUTTON_LEFT && !phone_ && !replay_ && idleArmyRect_.w > 0 && x >= idleArmyRect_.x &&
                 y >= idleArmyRect_.y && x < idleArmyRect_.x + idleArmyRect_.w && y < idleArmyRect_.y + idleArmyRect_.h) {
                 auto& me = world.sides()[std::size_t(playerSide_)];
@@ -4883,6 +4895,67 @@ void Session::drawIdleArmyBadge(const game::World& world) {
     skin_->label(label, rc.x + padX, rc.y + (rc.h - th) * 0.5f, hot ? render::UiSkin::kGold : render::UiSkin::kSand, ts, true);
 }
 
+// Alert history (not original; render/alert_log.hpp): the latest located alerts stacked at the
+// battlefield's right edge under the top bar, newest first; a click moves the camera there. Only
+// with a working radar, as the radar's own alarm mark and the last-alarm key.
+int Session::alertRowAt(float x, float y) const {
+    for (int i = 0; i < alertRowN_; ++i) {
+        const SDL_FRect& r = alertRows_[std::size_t(i)];
+        if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return i;
+    }
+    return -1;
+}
+
+void Session::drawAlertLog() {
+    alertRowN_ = 0;
+    const Uint64 nowMs = SDL_GetTicks();
+    alertLog_.expire(nowMs);
+    if (classicUi() || phone_ || replay_ || paused_ || !skin_ || !command_ || !radarOn() || alertLog_.n == 0) return;
+    const float ts = skin_->ts() * 0.85f, th = skin_->textH(ts);
+    const float padX = skin_->px(5.0f), rowH = std::round(th + skin_->px(4.0f)), gap = skin_->px(2.0f);
+    const float dot = std::round(th * 0.55f);
+    float y = std::round(command_->topBarH() + skin_->px(6.0f));
+    for (int i = 0; i < alertLog_.n; ++i) {
+        const auto& a = alertLog_.e[std::size_t(i)];
+        const float alpha = render::AlertLog::alpha(a, nowMs);
+        if (alpha <= 0.0f) continue;
+        const char* what = "Base under attack";
+        render::Colour dc{255, 88, 52, 255};
+        switch (a.kind) {
+        case render::AlertLog::Kind::BaseAttack: break;
+        case render::AlertLog::Kind::HarvesterAttack: what = "Harvester under attack"; dc = {255, 150, 60, 255}; break;
+        case render::AlertLog::Kind::BuildingLost: what = "Building lost"; dc = {200, 60, 60, 255}; break;
+        case render::AlertLog::Kind::Worm: what = "Worm sighted"; dc = {255, 196, 70, 255}; break;
+        }
+        std::string label = render::tr(what);
+        if (a.count > 1) label += " x" + std::to_string(std::min(a.count, 99));
+        const int secs = int((nowMs - a.firstMs) / 1000);
+        const std::string age = secs < 60 ? render::trf("%d s", secs) : render::trf("%d min", secs / 60);
+        const float lw = skin_->textW(label, ts, true), aw = skin_->textW(age, ts, false);
+        const float w = std::round(padX + dot + padX + lw + padX * 2 + aw + padX);
+        // A new row slides in from the right for ~180 ms.
+        const float in = std::clamp(float(nowMs - a.lastMs) / 180.0f, 0.0f, 1.0f);
+        const float slide = (1.0f - in) * (1.0f - in) * skin_->px(14.0f);
+        const SDL_FRect rc{std::round(float(viewW_) - w - skin_->px(6.0f) + slide), y, w, rowH};
+        const bool hot = mouseX_ >= rc.x && mouseY_ >= rc.y && mouseX_ < rc.x + rc.w && mouseY_ < rc.y + rc.h;
+        const auto A = [alpha](int v) { return Uint8(std::clamp(int(float(v) * alpha), 0, 255)); };
+        skin_->fill(rc, hot ? render::Colour{48, 36, 22, A(238)} : render::Colour{24, 18, 12, A(200)});
+        if (hot) skin_->outline(rc, render::Colour{240, 190, 100, A(255)}, std::max(1.0f, skin_->px(1.0f)));
+        // The kind's dot pulses while the alert is fresh (first 4 s after its last repeat).
+        const float fresh = std::clamp(1.0f - float(nowMs - a.lastMs) / 4000.0f, 0.0f, 1.0f);
+        const float pulse = fresh * (0.5f + 0.5f * std::sin(float(nowMs) * 0.012f));
+        const SDL_FRect d{rc.x + padX, rc.y + std::round((rowH - dot) * 0.5f), dot, dot};
+        skin_->fill(d, render::Colour{dc.r, dc.g, dc.b, A(int(170 + 85 * pulse))});
+        const render::Colour text = hot ? render::UiSkin::kGold : render::UiSkin::kSand;
+        skin_->label(label, d.x + dot + padX, rc.y + (rowH - th) * 0.5f, render::Colour{text.r, text.g, text.b, A(255)}, ts, true);
+        skin_->label(age, rc.x + rc.w - padX - aw, rc.y + (rowH - th) * 0.5f, render::Colour{190, 170, 140, A(230)}, ts, false);
+        alertRows_[std::size_t(alertRowN_)] = rc;
+        alertRowRef_[std::size_t(alertRowN_)] = i;
+        ++alertRowN_;
+        y += rowH + gap;
+    }
+}
+
 void Session::drawPlacement(const game::World& world) {
     const Uint64 nowMs = SDL_GetTicks();
     const float camX = classicUi() ? std::floor(cam_.x) : cam_.x, camY = classicUi() ? std::floor(cam_.y) : cam_.y;
@@ -5778,6 +5851,7 @@ void Session::renderFrame(Ui& ui) {
     drawIdleHarvesterBadge(world);
     drawSpecialStatusPill(world);
     drawIdleArmyBadge(world);
+    drawAlertLog();
     if (!classic && skin_ && !toastText_.empty()) {
         const Uint64 nowMs = SDL_GetTicks();
         if (nowMs >= toastSinceMs_ && nowMs < toastUntilMs_) {

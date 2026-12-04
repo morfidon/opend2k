@@ -13,6 +13,7 @@
 #include "platform/saves.hpp"
 #include "platform/keybindings.hpp"
 #include "render/radar_alarm.hpp"
+#include "render/alert_log.hpp"
 #include "platform/settings.hpp"
 #include "render/control_groups.hpp"
 #include "render/cursor.hpp"
@@ -350,6 +351,8 @@ private:
     void drawIdleHarvesterBadge(const game::World& world);
     void drawSpecialStatusPill(const game::World& world);
     void drawIdleArmyBadge(const game::World& world);
+    void drawAlertLog();                 // alert history rows at the battlefield's right edge
+    int alertRowAt(float x, float y) const;  // the row under a point, or -1
     void drawPlacement(const game::World& world);
     void unitResponse(bool order);
     void unitVoice(int type, bool order);  // one unit type's select / order voice (speech queue)
@@ -729,6 +732,10 @@ private:
     Uint64 toastSinceMs_ = 0;
     Uint64 toastUntilMs_ = 0;
     render::RadarAlarm radarAlarm_;
+    render::AlertLog alertLog_;
+    std::array<SDL_FRect, render::AlertLog::kMax> alertRows_{};  // drawn rows (screen), alertRowN_ of them
+    std::array<int, render::AlertLog::kMax> alertRowRef_{};      // the alertLog_ entry of each row
+    int alertRowN_ = 0;
     // Mouse interaction state: left = select (click or box), right = order (click) or pan (drag).
     bool dragging_ = false, rightMoved_ = false, leftDown_ = false, minimapDrag_ = false;
     float rightPressX_ = 0, rightPressY_ = 0;  // where the right button went down (click vs drag tolerance)

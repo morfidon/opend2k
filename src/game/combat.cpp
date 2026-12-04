@@ -929,7 +929,8 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                         b.smokeBits |= static_cast<std::uint32_t>(rng_.next());
                     }
                 } else {
-                    if (bt.specialBehavior != building_behaviour::kWall) mentat(vs, "BUILDINGLOST", true);
+                    if (bt.specialBehavior != building_behaviour::kWall)
+                        mentatAt(vs, "BUILDINGLOST", true, 0, (b.tileX + b.maxX + 1) * 16, (b.tileY + b.maxY + 1) * 16);
                     if (w != spiceWeapon) {
                         if (attacker != -1 && diplomacy(vs, sideByte) == 2) breakAlliance(vs, sideByte);
                         b.attackerIndex = firer;
@@ -965,7 +966,7 @@ void World::damageTiles(int px, int py, std::int32_t z, int w, int side, int fir
                 if (attacker != -1 && w != spiceWeapon && diplomacy(vs, sideByte) == 2) breakAlliance(vs, sideByte);
                 if (!(u.flags & 0x2000000)) {
                     if (ut.specialBehavior == behaviour::kHarvester && firer != kNoIndex)
-                        mentat(vs, "HARVATTACK", true, 300);
+                        mentatAt(vs, "HARVATTACK", true, 300, px16(u.posX), px16(u.posY));
                 } else {
                     u.flags &= ~0x2000000u;
                 }
